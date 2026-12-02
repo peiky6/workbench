@@ -356,7 +356,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 117;
+  const MIN_SW = 118;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1183,6 +1183,15 @@ if(htmlJs){
     D.batchSkip=dinnerState(rec('mana')[skipDay]);
     D.batchMon=dinnerState(rec('mana')[mon]);
     D.batchFuture=batchDinnerOk(addDays(td,-1), addDays(td,2));
+    // v2026-12-02b：合法区间但全部已填 → 明确 toast，不再静默「点了没反应」
+    state=defaultState();
+    const filledDay=addDays(td,-1);
+    rec('mana')[filledDay]={dinnerOk:true,ts:1};
+    const _toast=toast; let captured='';
+    toast=function(m){ captured=m; };
+    D.nAllFilled=batchDinnerOk(filledDay, filledDay);
+    toast=_toast;
+    D.allFilledToast=captured;
   }catch(e){ D.err=e.name+': '+e.message; }
   globalThis.__D=D;
 })(); }catch(e){ globalThis.__DERR=e.name+': '+e.message; }
@@ -1707,6 +1716,8 @@ if(htmlJs){
     else bad('T22 批量补记错误', JSON.stringify({n:D.batchN,mon:D.batchMon,skip:D.batchSkip}));
     if(D.batchFuture===0) ok('T22 批量补记拒绝越过今天');
     else bad('T22 批量补记未来日期未拒绝', String(D.batchFuture));
+    if(D.nAllFilled===0 && /无需补记/.test(D.allFilledToast||'')) ok('T22 批量补记全已填时给出明确 toast');
+    else bad('T22 批量补记全已填时缺 toast', JSON.stringify({n:D.nAllFilled,toast:D.allFilledToast}));
 
     // ===== T23：三选一菜单 + 放纵额度 + 统计（v2026-11-24b） =====
     if(ctx.__V2ERR) bad('三选一/额度模块校验脚本异常', ctx.__V2ERR);
@@ -2004,11 +2015,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-02a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-02b\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v117') ok('P4 SW 缓存名已随部署递增：v117');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v118') ok('P4 SW 缓存名已随部署递增：v118');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');

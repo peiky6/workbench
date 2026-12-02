@@ -1259,7 +1259,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-02a';
+const APP_VERSION = '2026-12-02b';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -4863,7 +4863,10 @@ function batchDinnerOk(sv, ev){
     }
     d.setDate(d.getDate()+1);
   }
-  save(); return n;
+  save();
+  // 合法区间但已全部填过 → 明确提示，避免「点了没反应」；校验失败分支已各自 toast，不重复
+  if(n===0) toast('这些日期都已填过，无需补记');
+  return n;
 }
 /* ---- 晚餐正经饭 v2 · 本周三选一 + 放纵额度（v2026-11-24b）----
    配置存 settings（不同步，单端用），每日标记存 records（跟着 ts 同步）。
