@@ -651,6 +651,7 @@
           <option value="mana-diet">体重管理 · 三餐卡路里</option>
           <option value="mana-train">体重管理 · 训练打卡（含运动明细）</option>
           <option value="mana-exercise">体重管理 · 运动消耗明细（一行一条）</option>
+          <option value="mana-dinner">体重管理 · 晚餐正经饭与放纵餐</option>
           <option value="ielts">雅思英语 · 每日打卡</option>
           <option value="ai">AI 知识 · 术语掌握</option>
           <option value="reading">每日阅读 · 书籍进度</option>
@@ -778,6 +779,23 @@ function migrateOutputs(s){
         ds:ds, ts:(rec0&&rec0.takeTs)||Date.now(), src:k, text:t, tag:'' });
       have[k+'|'+ds]=1;
     });
+  });
+}
+/* ---- 晚餐未达成原因迁移（v2026-12-02a）：历史 nightNote 一次性搬进产出池 ----
+   复用 migrateOutputs 的幂等去重思路（src|日期），只补没有的、已存在的绝不覆盖。 */
+function migrateDinnerNotesToOutputs(s){
+  if(!Array.isArray(s.outputs)) s.outputs=[];
+  const have={}; s.outputs.forEach(o=>{ if(o) have[(o.src||'')+'|'+(o.ds||'')]=1; });
+  const mods=(s.modules&&typeof s.modules==='object')?s.modules:{};
+  const r=mods.mana&&mods.mana.records;
+  if(!r) return;
+  Object.keys(r).forEach(ds=>{
+    if(have['dinner|'+ds]) return;
+    const rec0=r[ds]; const t=rec0?String(rec0.nightNote||'').trim():'';
+    if(!t) return;
+    s.outputs.push({ id:'op'+Date.now()+Math.random().toString(36).slice(2,7),
+      ds:ds, ts:(rec0&&rec0.ts)||Date.now(), src:'dinner', text:t, tag:'' });
+    have['dinner|'+ds]=1;
   });
 }
 /* ---- 自定义条目基准解析（v2026-11-18b）：从「腰果42g / 椭圆机42分钟」剥离数字+单位 ----
@@ -989,6 +1007,7 @@ function load(){
     s.outputs = Array.isArray(s.outputs)? s.outputs : [];
     s.outTags = Array.isArray(s.outTags)? s.outTags : [];
     migrateOutputs(s);
+    migrateDinnerNotesToOutputs(s);   // v2026-12-02a：历史晚餐未达成原因 → 我的产出；幂等
     migrateCustomEntries(s);   // v2026-11-18b：脏名字「腰果42g」→「腰果」+基准；幂等，不动历史流水
     s.settings.readGoal = s.settings.readGoal||5;
     // 基线标记立即落盘（不触发 save/自动上传）：否则打开后未操作就关闭，下次启动会重复 +1
@@ -1240,7 +1259,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-11-26c';
+const APP_VERSION = '2026-12-02a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2617,7 +2636,7 @@ function renderOutputs(){
     if(kw && (o.text||'').indexOf(kw)<0 && (o.tag||'').indexOf(kw)<0) return false;
     return true;
   });
-  const SRC={news:{e:'📰',n:'新闻'}, reading:{e:'📖',n:'阅读'}};
+  const SRC={news:{e:'📰',n:'新闻'}, reading:{e:'📖',n:'阅读'}, dinner:{e:'🍚',n:'晚餐正经饭'}};
   const rows=list.length ? list.map(o=>{
     const s=SRC[o.src]||{e:'💡',n:(o.src||'其他')};
     return `<div class="dcard" style="margin:8px 0;padding:12px 14px">
@@ -2641,7 +2660,7 @@ function renderOutputs(){
         <div class="stat"><b>${st.tagged}</b><span>已打标签</span></div>
         <div class="stat"><b>${st.total?Math.round(st.tagged/st.total*100):0}%</b><span>标签覆盖率</span></div>
       </div>
-      <p class="hint" style="margin:8px 2px 0">每天在新闻 / 阅读写下的那一句都会攒在这里，不会再被明天覆盖。标签决定它流向哪儿——面试素材只是其中一个出口。</p>
+      <p class="hint" style="margin:8px 2px 0">新闻 / 阅读的一句话，加上晚餐没做到时写的原因，都会攒在这里，不会再被明天覆盖。标签决定它流向哪儿——面试素材只是其中一个出口。</p>
     </div>
     <div class="dcard">
       <div class="ltitle">🔍 找一条</div>
@@ -4793,24 +4812,58 @@ function nightTypeOf(t){
   const v=t&&t.nightType;
   return DINNER_NIGHT_TYPES.indexOf(v)>=0 ? v : 'normal';
 }
-function setDinnerOk(mode){
-  const t=manaToday();
+/* v2026-12-02a：指定日期版 —— 供今日打卡与历史补记共用，逻辑单一不漂移 */
+function manaDay(ds){
+  const r=rec('mana');
+  if(!r[ds]) r[ds]={done:false,trainDone:false,weight:null,bodyFat:null,bmi:null,bmr:null,exercises:[],meals:{breakfast:[],lunch:[],snack:[],dinner:[]},note:''};
+  const t=r[ds];
+  if(!t.meals) t.meals={breakfast:[],lunch:[],snack:[],dinner:[]};
+  MEAL_KEYS.forEach(k=>{ if(!Array.isArray(t.meals[k])) t.meals[k]=[]; });
+  return t;
+}
+function setDinnerOkOn(ds, mode){
+  if(ds>today()) return false;  // 拒绝未来日期
+  const t=manaDay(ds);
   const target=(mode==='ok')?true:((mode==='no')?false:undefined);
   // 点已选中的项 = 取消勾选，回未填；false 只能由明确点 ✗ 产生
   if(target===undefined || dinnerState(t)===target) delete t.dinnerOk;
   else t.dinnerOk=target;
-  t.ts=Date.now(); save(); renderMana();
+  t.ts=Date.now(); return true;
 }
+function setNightNoteOn(ds, v){
+  if(ds>today()) return false;
+  const t=manaDay(ds);
+  v=String(v||'').slice(0,50);
+  if(v) t.nightNote=v; else delete t.nightNote;
+  t.ts=Date.now();
+  if(v) outputUpsert('dinner', ds, v, ''); else outputRemove('dinner', ds);
+  return true;
+}
+function setDinnerOk(mode){ setDinnerOkOn(today(), mode); save(); renderMana(); }
 function setNightType(v){
   const t=manaToday();
   if(DINNER_NIGHT_TYPES.indexOf(v)<0) v='normal';
   t.nightType=v; t.ts=Date.now(); save(); renderMana();
 }
-function setNightNote(v){
-  const t=manaToday();
-  v=String(v||'').slice(0,50);
-  if(v) t.nightNote=v; else delete t.nightNote;
-  t.ts=Date.now(); save(); // 不重渲染，保住输入焦点（onchange 离开时触发）
+function setNightNote(v){ setNightNoteOn(today(), v); save(); } // 不重渲染，保住输入焦点
+/* 区间批量补 ✓：只补未填（dinnerState===undefined），已有 ✓/✗ 一律跳过；拒绝未来日期 */
+function batchDinnerOk(sv, ev){
+  if(!sv||!ev){ toast('请先选择起止日期'); return 0; }
+  const sd=new Date(sv+'T00:00:00'), ed=new Date(ev+'T00:00:00');
+  if(isNaN(sd)||isNaN(ed)){ toast('日期格式有误'); return 0; }
+  if(sd>ed){ toast('起始日期不能晚于结束日期'); return 0; }
+  const td=today();
+  if(fmt(ed)>td){ toast('结束日期不能晚于今天'); return 0; }
+  const recM=rec('mana'); let n=0;
+  const d=new Date(sd.getTime());
+  while(d<=ed){
+    const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    if(dinnerState(recM[ds])===undefined){
+      const t=manaDay(ds); t.dinnerOk=true; t.ts=Date.now(); n++;
+    }
+    d.setDate(d.getDate()+1);
+  }
+  save(); return n;
 }
 /* ---- 晚餐正经饭 v2 · 本周三选一 + 放纵额度（v2026-11-24b）----
    配置存 settings（不同步，单端用），每日标记存 records（跟着 ts 同步）。
@@ -4894,6 +4947,61 @@ function freeMealHtml(){
   </div>`;
 }
 
+/* ---- 补记历史晚餐（v2026-12-02a）：单日精确补 + 区间批量补 ✓ ----
+   复用训练补卡的 sheet 弹层；日期输入 max=今天，拒绝未来；批量只补未填。 */
+function openDinnerMakeup(){
+  const td=today(), yd=addDays(td,-1);
+  document.getElementById('sheet').innerHTML=`
+    <h3>🗓️ 补记历史晚餐</h3>
+    <p class="desc">补记漏打卡的日子。原因会存进「我的产出」，页面统计与 CSV 同步生效。</p>
+    <div class="mrow"><span>单日日期</span><input type="date" id="dmDate" value="${yd}" max="${td}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+    <div class="mini-row" style="margin:6px 0">
+      <button class="mini line sm" onclick="setDinnerMakeup('na')">未填</button>
+      <button class="mini accent sm" onclick="setDinnerMakeup('ok')">✓ 有正经饭</button>
+      <button class="mini line sm" onclick="setDinnerMakeup('no')">✗ 没做到</button>
+    </div>
+    <div class="inline"><input id="dmNote" type="text" maxlength="50" placeholder="没做到原因（选填，≤50 字，存进我的产出）" style="flex:1" /></div>
+    <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doDinnerMakeup()">确认补记这一天</button></div>
+    <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1b6ca8;list-style:none">📆 区间批量补 ✓（点开）</summary>
+      <p class="hint" style="margin:8px 0 4px">只补没填过的日子，已标记的 ✓ / ✗ 不会被改动。</p>
+      <div class="mrow"><span>起始日期</span><input type="date" id="dmStart" value="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mrow"><span>结束日期</span><input type="date" id="dmEnd" value="${yd}" max="${td}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doBatchDinnerMakeup()">确认批量补 ✓</button></div>
+    </details>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="closeSheet()">关闭</button></div>`;
+  document.getElementById('sheetMask').classList.add('show');
+}
+function setDinnerMakeup(mode){
+  const box=document.getElementById('sheet').querySelectorAll('.mini-row')[0];
+  if(!box) return;
+  const order=['na','ok','no'];
+  order.forEach((m,i)=>{ const b=box.querySelectorAll('button')[i]; if(b) b.className='mini '+(m===mode?'accent':'line')+' sm'; });
+  document.getElementById('sheet').dataset.dmMode=mode;
+}
+function doDinnerMakeup(){
+  const ds=document.getElementById('dmDate').value;
+  if(!ds){ toast('请先选择日期'); return; }
+  const mode=document.getElementById('sheet').dataset.dmMode||'na';
+  const note=document.getElementById('dmNote').value||'';
+  const ok=setDinnerOkOn(ds, mode);
+  if(!ok){ toast('不能补记未来的日期'); return; }
+  // 未填模式顺手清原因；✗ 模式才收原因；✓ 模式忽略原因输入，避免误沉淀
+  if(mode==='no') setNightNoteOn(ds, note);
+  else if(mode==='na') setNightNoteOn(ds, '');
+  save(); closeSheet();
+  if(typeof renderMana==='function') renderMana();
+  toast('✅ 已补记 '+ds+' · 统计已更新');
+}
+function doBatchDinnerMakeup(){
+  const sv=document.getElementById('dmStart').value, ev=document.getElementById('dmEnd').value;
+  const n=batchDinnerOk(sv, ev);
+  if(!n) return;
+  closeSheet();
+  if(typeof renderMana==='function') renderMana();
+  toast('✅ 已批量补 ✓ '+n+' 天');
+}
+
 function dinnerBlockHtml(){
   const t=manaToday();
   const st=dinnerState(t);
@@ -4914,40 +5022,40 @@ function dinnerBlockHtml(){
     <div class="mini-row" style="margin-top:8px">${DINNER_NIGHT_TYPES.map(chip).join('')}</div>
     ${tips}
     <div class="inline"><input id="nightNote" type="text" maxlength="50" placeholder="今天为什么没做到？（选填，≤50 字）" value="${escapeAttr(t.nightNote||'')}" onchange="setNightNote(this.value)" /></div>
+    <div class="mini-row" style="margin-top:8px"><button class="mini line sm" onclick="openDinnerMakeup()">🗓️ 补记历史（漏打卡 / 批量补 ✓）</button></div>
   </div>`;
 }
 function calcDinnerStats(){
   const recs=rec('mana'), td=today();
   const dow=(new Date(td+'T00:00:00').getDay()+6)%7; // 0=周一
   const mon=addDays(td,-dow);
-  let weekFilled=0, weekOk=0, streak=0, maxStreak=0;
+  const weekDays=dow+1;  // 本周已过自然天数（周一至今天）；v2026-12-02a：未填按未达标计
+  let weekOk=0, streak=0, maxStreak=0;
   const okDays=[], noDays=[];
   for(let i=29;i>=0;i--){
     const d=addDays(td,-i), r=recs[d];
     const v=dinnerState(r);
-    if(d>=mon && v!==undefined){ weekFilled++; if(v===true) weekOk++; }
+    if(d>=mon && v===true) weekOk++;
     if(v===true) okDays.push(d);
     else if(v===false) noDays.push(d);
     if(v===false){ streak++; if(streak>maxStreak) maxStreak=streak; }
     else streak=0;
   }
   const avg=days=>{ const ks=days.map(kcalIntakeOf).filter(k=>k!=null); return ks.length? Math.round(ks.reduce((a,b)=>a+b,0)/ks.length):null; };
-  return { weekFilled, weekOk, weekRate: weekFilled? Math.round(weekOk/weekFilled*100):null,
+  return { weekFilled:weekDays, weekDays, weekOk, weekRate: Math.round(weekOk/weekDays*100),
     okN:okDays.length, noN:noDays.length, okKcal:avg(okDays), noKcal:avg(noDays), maxStreak };
 }
 function dinnerStatsHtml(){
   const s=calcDinnerStats();
-  const none=s.weekFilled===0 && s.okN===0 && s.noN===0;
-  if(none) return `<div class="dcard"><div class="ltitle">🍚 晚餐正经饭 · 统计</div><p class="hint">还没有记录，先勾一天试试 🌱</p></div>`;
-  const rate=s.weekRate==null? '—' : (s.weekOk+'/'+s.weekFilled+' · '+s.weekRate+'%');
+  const rate=s.weekOk+'/'+s.weekDays+' · '+s.weekRate+'%';
   const ok=s.okKcal==null? '—' : (s.okKcal+'('+s.okN+'天)');
   const no=s.noKcal==null? '—' : (s.noKcal+'('+s.noN+'天)');
   return `<div class="dcard">
     <div class="ltitle">🍚 晚餐正经饭 · 统计</div>
-    <div class="mrow"><span>本周达标率 <span style="font-size:10px;color:var(--sub)">本周</span></span><b>${rate}</b></div>
+    <div class="mrow"><span>本周达标率 <span style="font-size:10px;color:var(--sub)">周一至今</span></span><b>${rate}</b></div>
     <div class="mrow"><span>达标 / 未达标日均热量 <span style="font-size:10px;color:var(--sub)">近 30 天</span></span><b style="font-size:12px">✓${ok} / ✗${no}</b></div>
     <div class="mrow"><span>最长连续未达标 <span style="font-size:10px;color:var(--sub)">近 30 天</span></span><b>${s.maxStreak} 天</b></div>
-    <p class="hint">分母＝已填天数，没填的日期不计入。历史老记录没有这个字段，一律按「未填」处理。</p>
+    <p class="hint">分母＝本周已过自然天数（周一至今天），没填的日期按未达标计。近 30 天对比只统计已填记录。</p>
   </div>`;
 }
 function calcFreeMealStats(){
@@ -5882,6 +5990,7 @@ function mergeState(remote){
     ri.forEach(o=>{ if(!o||!o.id) return; const ex=map[o.id]; if(!ex) map[o.id]=Object.assign({},o); else if((o.ts||0)>(ex.ts||0)) map[o.id]=Object.assign({},o); });
     state.outputs=Object.values(map);
   }
+  migrateDinnerNotesToOutputs(state); // v2026-12-02a：合并后再迁一次历史原因（拉取/导入/恢复共用，幂等）
   // 自定义标签：并集即可（标签只是名字，没有冲突概念）
   if(Array.isArray(remote.outTags) && remote.outTags.length){
     const set={}; (state.outTags||[]).concat(remote.outTags).forEach(t=>{ if(t) set[t]=1; });
@@ -6249,6 +6358,23 @@ function exportModuleCSV(mod){
       });
     });
     showCSVModal('exercise-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
+  } else if(mod === 'mana-dinner'){
+    // v2026-12-02a：晚餐正经饭 + 放纵餐逐日导出，带 ISO 周号便于按周汇总
+    rows.push(['日期', 'ISO周', '晚餐正经饭', '晚型', '三选一', '未达标原因', '放纵餐']);
+    const records = rec('mana');
+    const menu = nightMenuList();
+    Object.keys(records).sort().forEach(d=>{
+      const r = records[d]; if(!r) return;
+      const v = dinnerState(r);
+      const has = v!==undefined || (r.nightNote||'').trim() || r.freeMeal===true || r.dinnerPlan!=null;
+      if(!has) return;
+      const plan = r.dinnerPlan!=null ? (menu ? menu[r.dinnerPlan] : ('#'+r.dinnerPlan)) : '';
+      rows.push([d, isoWeekId(d),
+        v===true?'达标':(v===false?'未达标':'未填'),
+        DINNER_NIGHT_LABEL[nightTypeOf(r)]||'',
+        plan||'', (r.nightNote||'').replace(/\n/g,' '), r.freeMeal?'是':'否']);
+    });
+    showCSVModal('dinner-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'ielts'){
     rows.push(['日期', '听', '说', '读', '写', '当日分配项目', '已打卡项目']);
     const records = rec('ielts');

@@ -356,7 +356,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 116;
+  const MIN_SW = 117;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -663,6 +663,14 @@ if(htmlJs){
     state.modules.reading={records:{'2026-11-11':{done:true}}};
     exportModuleCSV('reading'); R.csvReading=globalThis.__CSV['reading-'+today()+'.csv']||'';
   }catch(e){ R.csvReadingErr=e.name+': '+e.message; }
+  try{
+    // v2026-12-02a：晚餐/放纵餐 CSV 导出
+    state=defaultState();
+    const dr=rec('mana'); dr['2026-11-30']={dinnerOk:true,nightType:'normal',freeMeal:false};
+    dr['2026-12-01']={dinnerOk:false,nightNote:'赶路,没吃上"正经饭"',nightType:'travel',freeMeal:true};
+    dr['2026-11-29']={weight:60}; // 无关记录不应出行
+    exportModuleCSV('mana-dinner'); R.csvDinner=globalThis.__CSV['dinner-'+today()+'.csv']||'';
+  }catch(e){ R.csvDinnerErr=e.name+': '+e.message; }
   try{
     state.aiMastered=allAiTerms().map(x=>x.key);
     state.settings.aiKeepReview=true; state.settings.aiDailyQuiz=false;
@@ -1122,9 +1130,17 @@ if(htmlJs){
     mk(addDays(td,-3),false,2000); mk(addDays(td,-4),undefined,3000);
     const st=calcDinnerStats();
     D.okN=st.okN; D.noN=st.noN; D.okKcal=st.okKcal; D.noKcal=st.noKcal;
-    // 本周分母只算已填：仅今天填✓ → 1/1=100%
+    // v2026-12-02a：分母=本周已过自然天数，未填按未达标计
     state=defaultState(); rec('mana')[td]={dinnerOk:true};
     const w=calcDinnerStats(); D.weekFilled=w.weekFilled; D.weekRate=w.weekRate;
+    D.weekDays=w.weekDays; D.expectedDays=(new Date(td+'T00:00:00').getDay()+6)%7+1;
+    // 本周一二✓、周三(今天)✗：分母仍自然天数、分子2；未填不进分子
+    state=defaultState(); const rw=rec('mana');
+    const dow=(new Date(td+'T00:00:00').getDay()+6)%7;
+    if(dow>=1) rw[addDays(td,-dow)]={dinnerOk:true};
+    if(dow>=2) rw[addDays(td,-dow+1)]={dinnerOk:true};
+    rw[td]={dinnerOk:false};
+    const w2=calcDinnerStats(); D.weekOk2=w2.weekOk; D.weekDays2=w2.weekDays; D.weekRate2=w2.weekRate;
     // 最长连续未达标：3 天
     state=defaultState(); const r2=rec('mana');
     [1,2,3].forEach(i=>{ r2[addDays(td,-i)]={dinnerOk:false}; });
@@ -1135,6 +1151,38 @@ if(htmlJs){
     // 设成独处晚型，验证「今晚这顿」+「防今晚爆食」两组都出现
     manaToday().nightType='alone';
     D.blockHtml=dinnerBlockHtml();
+    // v2026-12-02a：原因 → 产出池联动 + 历史迁移幂等
+    state=defaultState();
+    setNightNote('  今天点了外卖  ');
+    D.noteOut=(state.outputs||[]).filter(o=>o.src==='dinner'&&o.ds===td).map(o=>o.text);
+    D.noteTrim=(D.noteOut[0]==='今天点了外卖');
+    setNightNote('');
+    D.noteOutCleared=(state.outputs||[]).some(o=>o.src==='dinner'&&o.ds===td);
+    // 历史迁移：老记录有 nightNote 但无产出 → 迁移一次；再跑一次不重复
+    state=defaultState();
+    rec('mana')[addDays(td,-6)]={nightNote:'那天赶路没吃上'};
+    rec('mana')[addDays(td,-5)]={nightNote:''};
+    migrateDinnerNotesToOutputs(state);
+    D.migN=(state.outputs||[]).filter(o=>o.src==='dinner').length;
+    migrateDinnerNotesToOutputs(state);
+    D.migIdem=(state.outputs||[]).filter(o=>o.src==='dinner').length;
+    // v2026-12-02a：补记录 —— 单日指定日期 / 拒绝未来 / 批量只补未填不覆盖
+    state=defaultState();
+    const d1=addDays(td,-3);
+    setDinnerOkOn(d1,'ok'); setNightNoteOn(d1,'补记的原因');
+    D.mkOk=dinnerState(rec('mana')[d1]);
+    D.mkReason=(state.outputs||[]).filter(o=>o.src==='dinner'&&o.ds===d1).map(o=>o.text);
+    D.mkFuture=setDinnerOkOn(addDays(td,1),'ok');
+    D.mkFutureNote=setNightNoteOn(addDays(td,1),'x');
+    // 批量：本周一起到今天，中间某天已 ✗ 应保留
+    state=defaultState();
+    const mon=addDays(td,-dow);
+    const skipDay=addDays(mon,1);
+    rec('mana')[skipDay]={dinnerOk:false,ts:1};
+    D.batchN=batchDinnerOk(mon, td);
+    D.batchSkip=dinnerState(rec('mana')[skipDay]);
+    D.batchMon=dinnerState(rec('mana')[mon]);
+    D.batchFuture=batchDinnerOk(addDays(td,-1), addDays(td,2));
   }catch(e){ D.err=e.name+': '+e.message; }
   globalThis.__D=D;
 })(); }catch(e){ globalThis.__DERR=e.name+': '+e.message; }
@@ -1348,6 +1396,9 @@ if(htmlJs){
   if(R.csvReadingErr) bad('阅读 CSV 执行异常', R.csvReadingErr);
   else if(/阅读后页/.test(R.csvReading||'') && /,30,/.test(R.csvReading||'')) ok('阅读 CSV 含「阅读后页」数值');
   else bad('阅读 CSV 缺阅读后页码', (R.csvReading||'').slice(0,160));
+  if(R.csvDinnerErr) bad('晚餐 CSV 执行异常', R.csvDinnerErr);
+  else if(/ISO周/.test(R.csvDinner||'') && /未达标原因/.test(R.csvDinner||'') && /达标/.test(R.csvDinner||'') && /未达标/.test(R.csvDinner||'') && /是/.test(R.csvDinner||'') && !/2026-11-29/.test(R.csvDinner||'')) ok('晚餐 CSV 含状态/原因/放纵餐/ISO周，无关记录不导出');
+  else bad('晚餐 CSV 列值或行过滤错误', (R.csvDinner||'').slice(0,200));
   if(R.aiDoneErr) bad('aiDayDone 执行异常', R.aiDoneErr);
   else if(R.aiDone===false) ok('全掌握后 AI 待办仍未完成（复习闭环生效，掌握不短路）');
   else bad('全掌握后 AI 待办被短路为已完成', String(R.aiDone));
@@ -1631,15 +1682,31 @@ if(htmlJs){
     else bad('T22 统计已填天数错误', JSON.stringify({okN:D.okN,noN:D.noN}));
     if(D.okKcal===1200 && D.noKcal===2000) ok('T22 交叉对比：达标日均 1200 / 未达标日均 2000');
     else bad('T22 交叉对比热量错误', JSON.stringify({ok:D.okKcal,no:D.noKcal}));
-    if(D.weekFilled===1 && D.weekRate===100) ok('T22 本周达标率分母=已填天数（1/1），非自然天');
-    else bad('T22 本周达标率分母错误', JSON.stringify({filled:D.weekFilled,rate:D.weekRate}));
+    if(D.weekFilled===D.expectedDays && D.weekDays===D.expectedDays && D.weekRate===Math.round(1/D.expectedDays*100)) ok('T22 本周达标率分母=已过自然天数（未填按未达标）');
+    else bad('T22 本周达标率分母错误', JSON.stringify({filled:D.weekFilled,days:D.weekDays,expected:D.expectedDays,rate:D.weekRate}));
+    if(D.weekDays2===D.expectedDays && D.weekOk2===Math.min(2,D.expectedDays-1)) ok('T22 混合场景：分子仅计✓、分母仍自然天数');
+    else bad('T22 混合场景统计错误', JSON.stringify({ok:D.weekOk2,days:D.weekDays2,rate:D.weekRate2}));
     if(D.streak===3) ok('T22 最长连续未达标 = 3 天');
     else bad('T22 最长连续未达标计算错误', JSON.stringify(D.streak));
-    if(D.emptyHtml && D.emptyHtml.includes('还没有记录')) ok('T22 统计空态文案正确');
-    else bad('T22 统计空态文案缺失');
+    if(D.emptyHtml && D.emptyHtml.includes('周一至今') && D.emptyHtml.includes('没填的日期按未达标计')) ok('T22 统计卡空态显示 0/N·0% 且文案为新口径');
+    else bad('T22 统计卡空态文案错误');
     if(D.blockHtml && D.blockHtml.includes('防今晚爆食') && D.blockHtml.includes('今晚这顿怎么吃'))
       ok('T22 提示区分组：今晚这顿 / 防今晚爆食·配套2条');
     else bad('T22 提示区分组文案缺失');
+    if(D.noteTrim && D.noteOut && D.noteOut.length===1) ok('T22 原因写入产出池：去空格、来源 dinner、单日一条');
+    else bad('T22 原因写入产出池失败', JSON.stringify(D.noteOut));
+    if(D.noteOutCleared===false) ok('T22 清空原因时产出同步移除');
+    else bad('T22 清空原因未移除产出');
+    if(D.migN===1 && D.migIdem===1) ok('T22 历史原因迁移：只迁非空记录且幂等不重复');
+    else bad('T22 历史原因迁移错误', JSON.stringify({n:D.migN,idem:D.migIdem}));
+    if(D.mkOk===true && D.mkReason && D.mkReason[0]==='补记的原因') ok('T22 单日补记：指定日期写✓且原因进产出池');
+    else bad('T22 单日补记失败', JSON.stringify({ok:D.mkOk,reason:D.mkReason}));
+    if(D.mkFuture===false && D.mkFutureNote===false) ok('T22 补记拒绝未来日期');
+    else bad('T22 未来日期未被拒绝', JSON.stringify({d:D.mkFuture,n:D.mkFutureNote}));
+    if(D.batchMon===true && D.batchSkip===false && D.batchN>=1) ok('T22 批量补✓：只补未填、已标✗不覆盖');
+    else bad('T22 批量补记错误', JSON.stringify({n:D.batchN,mon:D.batchMon,skip:D.batchSkip}));
+    if(D.batchFuture===0) ok('T22 批量补记拒绝越过今天');
+    else bad('T22 批量补记未来日期未拒绝', String(D.batchFuture));
 
     // ===== T23：三选一菜单 + 放纵额度 + 统计（v2026-11-24b） =====
     if(ctx.__V2ERR) bad('三选一/额度模块校验脚本异常', ctx.__V2ERR);
@@ -1937,11 +2004,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-11-26c\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-02a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v116') ok('P4 SW 缓存名已随部署递增：v116');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v117') ok('P4 SW 缓存名已随部署递增：v117');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
