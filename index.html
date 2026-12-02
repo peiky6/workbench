@@ -1259,7 +1259,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-02c';
+const APP_VERSION = '2026-12-02d';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -4584,30 +4584,31 @@ const DIET_GUIDE = {
     hard:'超 3000 的天数 4 天 → <b>0 天（唯一硬指标）</b>。',
     rule:'抄 8 月：日均 1746 + 运动 27 天 + 0 天超 3000 → 体重 −1.25kg、体脂 −1.3%。体重连续两周不动才算卡住。'
   },
-  // 训练日（有课）：按 12-02 餐桌核对版，只改两条（黑咖 + 饭面 2/3 肉全份）；晚餐不写具体菜名，只记是否正经饭
+  // 训练日（有课）：按 12-02 餐桌核对版，加餐瑞幸咖啡+2蛋、午餐主食 2/3、晚餐饭面 1/2；晚餐不写具体菜名，只记是否正经饭
   train:{
     tag:'训练日 · 工作日标准',
-    total:'≈ 1830 kcal · 蛋白 92g',
+    total:'≈ 1800 kcal · 蛋白 88–94g',
     note:'四餐：早 / 午 / 下午加餐 / 晚。晚餐只记是否吃正经饭；训练日晚餐可顺延练后补。',
     timeline:[
       {time:'09:00', title:'早餐', kcal:'≈390', text:'2 鸡蛋 + 牛奶咖啡 + 半个馒头'},
       {time:'12:00', title:'午餐', kcal:'≈600', text:'正常吃，主食 2/3、汤不喝、肉全份'},
-      {time:'16:00', title:'加餐', kcal:'≈210', text:'黑咖 + 2 鸡蛋 + 无糖酸奶'},
-      {time:'19:00', title:'晚餐', kcal:'≈600', text:'正常吃，主食 2/3、汤不喝、肉全份'}
+      {time:'16:00', title:'加餐', kcal:'≤200 咖啡 + 2蛋', text:'瑞幸咖啡 1 杯（200 大卡内）+ 2 个鸡蛋'},
+      {time:'19:00', title:'晚餐', kcal:'≈500', text:'正常吃，饭面 1/2、汤不喝、肉全份'}
     ],
     optional:'睡前（可选，不考核）：牛奶 300ml。'
   },
-  // 休息日（无训练）：取消下午加餐，直接吃晚餐
+  // 休息日（无训练）：加餐只喝瑞幸咖啡不加鸡蛋，晚餐 16:30
   rest:{
     tag:'休息日 · 无训练',
-    total:'≈ 1620 kcal · 蛋白 72g',
-    note:'取消下午加餐，直接吃晚餐：早 / 午 / 晚。晚餐 16:30 吃，只记是否吃正经饭。',
+    total:'≈ 1660 kcal · 蛋白 74–80g',
+    note:'加餐只喝 1 杯瑞幸咖啡（不加鸡蛋），晚餐 16:30 吃：早 / 午 / 加餐咖啡 / 晚。',
     timeline:[
       {time:'09:00', title:'早餐', kcal:'≈390', text:'2 鸡蛋 + 牛奶咖啡 + 半个馒头'},
       {time:'12:00', title:'午餐', kcal:'≈600', text:'正常吃，主食 2/3、汤不喝、肉全份'},
-      {time:'16:30', title:'晚餐', kcal:'≈600', text:'正常吃，主食 2/3、汤不喝、肉全份'}
+      {time:'16:00', title:'加餐', kcal:'≤200 咖啡', text:'瑞幸咖啡 1 杯（200 大卡内），不加鸡蛋'},
+      {time:'16:30', title:'晚餐', kcal:'≈500', text:'正常吃，饭面 1/2、汤不喝、肉全份'}
     ],
-    optional:'不加餐。'
+    optional:'不加鸡蛋。'
   },
   // 周末 + 不训练：不套指南，家常菜正常吃
   weekend:{
@@ -4619,12 +4620,12 @@ const DIET_GUIDE = {
   },
   // 晚餐点单对照（点单参考，不写进指南动线；具体吃什么记在「晚餐正经饭」卡片）
   dinnerMenu:[
-    {t:'烧腊饭', d:'「饭少一点，肉正常」', k:'620'},
-    {t:'牛肉粿条', d:'加一份牛肉，汤少喝', k:'620'},
-    {t:'日式拉面', d:'叉烧正常给，汤不喝', k:'600'},
+    {t:'烧腊饭', d:'「饭减半，肉正常」', k:'490'},
+    {t:'牛肉粿条', d:'加一份牛肉，汤少喝', k:'490'},
+    {t:'日式拉面', d:'叉烧正常给，汤不喝', k:'470'},
     {t:'麦当劳', d:'板烧鸡腿堡 + 零度可乐', k:'550'}
   ],
-  dinnerMenuTip:'点单时说一句「饭少一点，肉正常」。',
+  dinnerMenuTip:'点单时说一句「饭减半，肉正常」。',
   // 每天只看一个数：4 个掌心蛋白
   palm:[
     '早 ~1　午 1　加 ~1　晚 1',
@@ -5115,7 +5116,7 @@ function renderMana(){
     const rows=arr.length?arr.map((f,i)=>`<div class="mrow"><span>${escapeHtml(f.n)}${f.qty&&f.qty!==1?(' ×'+f.qty):''} (${f.k}kcal)</span><span class="x" onclick="delFood('${meal}',${i})">✕</span></div>`).join(''):'<p class="hint" style="margin:2px 0">未记录</p>';
     return `<div class="meal"><div class="mh"><span>${name}</span><span class="mk">${mealKcal(arr)} kcal</span></div>${rows}
       <div class="inline"><input id="food_${meal}" type="text" placeholder="如：米饭1碗 / 蛋白粉 120（名字+热量=自定义）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="suggestFood('${meal}')" onfocus="suggestFood('${meal}')" oncompositionend="suggestFood('${meal}')" />
-      <button class="mini accent" onclick="addFoodTyped('${meal}')">添加</button>${(!dietPlanToday().free && (meal==='breakfast'||meal==='snack'))?`<button class="mini line sm" onclick="addDietMeal('${meal}')" title="套用今日指南的${name}计划">📋 套用</button>`:''}</div>
+      <button class="mini accent" onclick="addFoodTyped('${meal}')">添加</button>${(!dietPlanToday().free && meal==='breakfast')?`<button class="mini line sm" onclick="addDietMeal('${meal}')" title="套用今日指南的${name}计划">📋 套用</button>`:''}</div>
       <div class="inline kcal-row" style="margin-top:2px"><span class="kcal-label">✨</span><input id="cfName_${meal}" type="text" placeholder="自定义食物名（可留空）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0" /><input id="kcal_${meal}" type="number" inputmode="numeric" min="0" step="1" placeholder="热量" style="width:80px" /> <button class="mini" onclick="addCustomFood('${meal}')">添加</button></div>
       <div id="foodSug_${meal}" class="sug"></div><div id="foodPrev_${meal}" class="prev"></div></div>`;
   }).join('');

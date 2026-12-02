@@ -221,20 +221,24 @@ if(htmlJs){
   const verMatch = htmlJs.match(/const APP_VERSION\s*=\s*'([^']+)'/);
   if(verMatch && /^20\d{2}-\d{2}-\d{2}[a-z]?$/.test(verMatch[1])) ok('APP_VERSION 合法: '+verMatch[1]);
   else bad('APP_VERSION 缺失或格式异常（当前 ' + (verMatch?verMatch[1]:'?') + '）');
-  // v2026-12-02c：饮食指南按 12-02 一页版重写（纯文字、三折叠区、无套用按钮）
-  if(htmlJs.includes('≈ 1830 kcal · 蛋白 92g') && htmlJs.includes('≈ 1620 kcal · 蛋白 72g')) ok('饮食指南已更新为 12-02 餐桌版（1830/92g、1620/72g）');
-  else bad('饮食指南未更新为 12-02 餐桌版');
-  const oldGuide=['≈ 1760 kcal · 蛋白 101g','≈ 1290-1390 kcal','轮换菜单（防腻不破热量）'];
+  // v2026-12-02d：加餐改瑞幸咖啡+2蛋（休息日仅咖啡）、午餐 2/3 晚餐 1/2、点单热量 490/490/470/550
+  if(htmlJs.includes('≈ 1800 kcal · 蛋白 88–94g') && htmlJs.includes('≈ 1660 kcal · 蛋白 74–80g')) ok('饮食指南合计已更新（1800/88–94g、1660/74–80g）');
+  else bad('饮食指南合计未更新');
+  const oldGuide=['≈ 1760 kcal · 蛋白 101g','≈ 1290-1390 kcal','轮换菜单（防腻不破热量）','≈ 1830 kcal · 蛋白 92g','≈ 1620 kcal · 蛋白 72g','黑咖 + 2 鸡蛋 + 无糖酸奶','取消下午加餐','饭少一点'];
   const oldLeft=oldGuide.filter(x=>htmlJs.includes(x));
-  if(!oldLeft.length) ok('饮食指南旧文案已清零（1760/101g、1290-1390、轮换菜单）');
+  if(!oldLeft.length) ok('饮食指南旧文案已清零（1830/1620、黑咖加餐、取消加餐、饭少一点）');
   else bad('饮食指南旧文案残留：'+oldLeft.join(' / '));
   if(!htmlJs.includes('applyGuideMeal') && !htmlJs.includes('applyGuideAll')) ok('饮食指南已删除套用函数与按钮');
   else bad('饮食指南仍残留套用函数');
-  if(htmlJs.includes('正常吃，主食 2/3、汤不喝、肉全份') && htmlJs.includes('摄入别低于 1300')) ok('晚餐通用文案与热量红线已落盘');
-  else bad('晚餐通用文案或热量红线缺失');
+  if(htmlJs.includes('瑞幸咖啡 1 杯（200 大卡内）+ 2 个鸡蛋') && htmlJs.includes('瑞幸咖啡 1 杯（200 大卡内），不加鸡蛋')) ok('加餐文案已改瑞幸+2蛋/休息日仅咖啡');
+  else bad('加餐文案未改瑞幸');
+  if(htmlJs.includes('正常吃，主食 2/3、汤不喝、肉全份') && htmlJs.includes('正常吃，饭面 1/2、汤不喝、肉全份')) ok('午餐 2/3 与晚餐 1/2 分口径已落盘');
+  else bad('午晚餐分口径缺失');
+  if(htmlJs.includes('摄入别低于 1300')) ok('热量红线已落盘');
+  else bad('热量红线缺失');
   if(htmlJs.includes('晚餐点单对照') && htmlJs.includes('4 个掌心蛋白') && htmlJs.includes('目标与红线')) ok('三个折叠区齐全');
   else bad('三个折叠区缺失');
-  if(htmlJs.includes("(!dietPlanToday().free && (meal==='breakfast'||meal==='snack'))")) ok('饮食模块套用按钮仅早餐/加餐');
+  if(htmlJs.includes("(!dietPlanToday().free && meal==='breakfast')")) ok('饮食模块套用按钮仅早餐');
   else bad('饮食模块套用按钮条件未改');
   if(/TRAIN_PLAN[\s\S]*?坐姿弯举/.test(htmlJs)) ok('训练计划已按文档更新（含坐姿弯举等动作）');
   else bad('训练计划未包含文档动作（坐姿弯举缺失）');
@@ -368,7 +372,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 119;
+  const MIN_SW = 120;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -2027,11 +2031,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-02c\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-02d\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v119') ok('P4 SW 缓存名已随部署递增：v119');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v120') ok('P4 SW 缓存名已随部署递增：v120');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
