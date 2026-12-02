@@ -1,7 +1,7 @@
 # 祈·自律工作台 — 交接手册
 
 > 供外部工具 / 协作者 / 手机云端任务修改本工作台时参考。
-> 最新线上版本：**APP_VERSION `2026-12-02b` / SW `qi-workbench-v118`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，最近线上提交：本次 `fix: 批量补记全已填时补明确 toast` 提交）。
+> 最新线上版本：**APP_VERSION `2026-12-02c` / SW `qi-workbench-v119`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，最近线上提交：本次 `今日饮食指南按 12-02 一页版重写 + 饮食模块套用按钮精简` 提交）。
 > ⚠️ 本文档于 2026-11-17 按线上 `origin/main` 与本地实测全量重写。行号随版本漂移，检索请优先用函数名。改完请同步更新本手册顶部版本号。
 
 ## 1. 项目定位
@@ -24,7 +24,7 @@ workbench/
 ├── data-notes.js         # 内置 AI 笔记（约 249KB），<script src> 注入 BUILTIN_NOTES
 ├── sw.js                 # Service Worker，仅做版本/缓存控制
 ├── manifest.webmanifest  # PWA 清单
-├── smoke.cjs             # 固化冒烟测试（约 127KB，node 跑，改完必跑，当前 617 项断言）
+├── smoke.cjs             # 固化冒烟测试（约 127KB，node 跑，改完必跑，当前 622 项断言）
 ├── icon.svg / *.png      # 图标（含 maskable）
 ├── .nojekyll             # 禁用 Jekyll
 ├── README.md / README-en.md / START.md / Experience.md / Preferences.md / HANDOFF.md / schema.md
@@ -39,14 +39,14 @@ workbench/
 - **手机云端沙箱没有本机 SSH key**：云端改码须用 HTTPS + fine-grained PAT（仅给 `workbench` 仓库 Contents 写权限，短期有效，用完撤销）。PAT 在任务对话里单独提供，禁止写进公开仓库或提交历史。
 - 每次改完 `index.html` / `data-notes.js` / `sw.js` 必须：
   1. **动手前先 `git fetch` + 核验 `origin/main` 与基线一致（见 §10 第 0 条强制门禁），网络异常就停**；
-  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v118`，否则用户看不到更新）；
-  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-02b`，格式 `YYYY-MM-DD[a-z]`）；
-  4. 跑 `node smoke.cjs` 全绿（当前 617 项）再推；
+  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v119`，否则用户看不到更新）；
+  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-02c`，格式 `YYYY-MM-DD[a-z]`）；
+  4. 跑 `node smoke.cjs` 全绿（当前 622 项）再推；
   5. 更新本手册顶部版本号。
 
 ## 5. 测试
-- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 617 项断言，全绿才准推。**
-- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=118`）。
+- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 622 项断言，全绿才准推。**
+- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=119`）。
 - 单文件无构建兜底，一个语法错误整页白屏，靠 smoke 兜底。
 
 ## 6. 数据模型与关键约定
@@ -78,6 +78,7 @@ workbench/
 | 11-26 | 11-26c | **事故恢复 + v18d 重放**：云端沙箱跨天沿用旧副本（停 11-18c），未核验基线即用 API 推送，把上午 11-24a/b、11-26a/b 四个提交覆盖——本版以 `5fe9510`(11-26b) 为基线完整恢复全部功能（晚餐打卡/三选一放纵额度/乐刻训练计划/5 个新动作），再重放运动默认时长备注（按次固定不补 30、内置默认 30 打 estMin、备注「默认 30 分钟 按体重估算」）；新增 §10 第 0 条推送前强制门禁并更正「API 脚本已内置比对」的错误描述；smoke 新增 5 条 T26 断言（602→607），SW v116 |
 | 12-02 | 12-02a | **晚餐统计口径 + 沉淀 + 导出 + 补记**：①`calcDinnerStats` 本周达标率分母由「已填天数」改为「本周已过自然天数（周一至今天）」，未填按未达标计；近 30 天日均热量/最长连续未达标口径不变；统计卡副标题改「周一至今」，去掉空态卡改为始终显示 `0/N·0%`。②`nightNote` 写入产出池（`src:'dinner'`、`outputUpsert`，清空同步移除），新增 `migrateDinnerNotesToOutputs` 跟随 load + mergeState 两处幂等迁移；产出池来源映射加「🍚 晚餐正经饭」。③设置页 CSV 新增 `mana-dinner`（日期/ISO周/状态/晚型/三选一/原因/放纵餐，无关日期不导出）。④补历史：新增 `manaDay`/`setDinnerOkOn`/`setNightNoteOn`/`batchDinnerOk`（拒绝未来日期，批量只补未填、已标 ✓/✗ 不覆盖），卡片加「补记历史」入口复用 sheet 弹层（单日补 + 区间批量补 ✓）。今日 toggle 函数改为转调指定日期版，交互零变化。smoke 新增 9 条断言（607→616），SW v117 |
 | 12-02 | 12-02b | **批量补记提示修复**：`batchDinnerOk` 在合法区间但全部日期已填（n=0）时 toast「这些日期都已填过，无需补记」，消除「点了没反应」的困惑；校验失败分支（日期缺失/格式错/起止颠倒/越过今天）各自已有 toast，不重复提示。smoke 新增 1 条断言（616→617），SW v118 |
+| 12-02 | 12-02c | **饮食指南按 12-02 一页版重写**：`DIET_GUIDE` 全量替换——训练日 ≈1830/蛋白92g、休息日取消下午加餐 ≈1620/蛋白72g；晚餐动线只写「正常吃，主食 2/3、汤不喝、肉全份」不列菜名；热量统一按「摄入别低于 1300」（不写 1400）。删 `rotation`/`applyGuideMeal`/`applyGuideAll`/timeline 的 `foods`，新增 `dinnerMenu`(4项)/`palm`/`dinnerMenuTip`；折叠区收敛为三个（晚餐点单对照/4掌心蛋白/目标与红线），删轮换菜单。饮食模块套用按钮仅早餐/加餐显示，午/晚自己登记，手动输入+自定义热量四餐全保留。smoke 616→622（旧断言改新版 + 6 条），SW v119 |
 
 ## 8. 用户偏好与约定（长期记忆）
 - 身份：IT 软件项目经理，转型 **AI PM**。术语库 / 学习计划 / 书单围绕此。
@@ -119,7 +120,7 @@ workbench/
    ```
    - **11-26 事故**：云端沙箱跨天沿用了旧工作副本（停在 11-18c），没核验就开发 + 走 API 推送，把上午的 4 个提交（11-24a/b、11-26a/b）**静默覆盖**，线上从 v11-26b 倒退到 v18d。所有历史都在、已恢复，但教训是：**拉 → 改 → 推 的顺序不能只写进文档，必须在推送前再核一次**。
    - ⚠️ **API 通道不提供保护**：`deploy-api.cjs` 只用远端 HEAD 当 parent 上传本地文件内容，**没有本地/远端 HEAD 比对**（下方第 8 条旧描述"脚本已内置比对"是错的，已更正）。走 API 时上面的人工核验就是唯一防线。
-1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v118 / 617 项），否则用户看不到更新。
+1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v119 / 622 项），否则用户看不到更新。
 2. **改前必须先拉最新代码（云端改过之后尤其重要）**——本机不是权威副本，云端任务 push 后本地就是旧的。顺序固定 **拉 → 改 → 推**。
    - 拉取要重试（`git fetch` 本身也会抖）：`for i in 1 2 3 4 5; do git fetch origin && break; sleep 3; done` → `git reset --hard origin/main`。
    - ⚠️ **`git reset --mixed` 只移动 HEAD，不更新工作区**。本地真落后时（云端有新提交），mixed 之后工作区仍是旧文件、`git status` 会显示若干 `M`。此时若接着改并推送，就等于用旧代码覆盖云端。**11-18 实测**：本地落后 3 个提交（云端 18a/b/c），mixed 后 `index.html` 仍停在 `v2026-11-17a`，与 HEAD 差 169 行、`smoke.cjs` 差 155 行。判定：reset 后立刻 `grep APP_VERSION index.html` 和 `grep CACHE sw.js`，与新 HEAD 不符就再补 `git reset --hard origin/main`（本地确有未提交改动时先 `git stash`）。
