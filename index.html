@@ -1259,7 +1259,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-02d';
+const APP_VERSION = '2026-12-02e';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -4466,7 +4466,7 @@ function weightGoalLine(){
 /* ---- 训练计划 / 饮食计划 ---- */
 // 训练日：参照减脂饮食指南·乐刻版，晚餐后去训练
 function dietTrain(){ return {free:false, tag:'训练日', meals:{
-  breakfast:[{n:'2煮蛋',k:140},{n:'牛奶咖啡',k:120},{n:'全麦面包',k:180}],
+  breakfast:[{n:'2煮蛋',k:140},{n:'牛奶咖啡',k:120}],
   lunch:[{n:'杂粮饭',k:180},{n:'鸡胸肉',k:250},{n:'豆腐',k:120}],
   snack:[{n:'2煮蛋',k:140}],
   dinner:[{n:'鸡胸肉',k:250},{n:'蔬菜',k:100},{n:'豆腐',k:130}]
@@ -4560,7 +4560,7 @@ const TRAIN_RULES = {
  ]
 };
 function dietRest(){ return {free:false, tag:'休息日', meals:{
-  breakfast:[{n:'2煮蛋',k:140},{n:'牛奶咖啡',k:120},{n:'全麦面包',k:235}],
+  breakfast:[{n:'2煮蛋',k:140},{n:'牛奶咖啡',k:120}],
   lunch:[{n:'鸡腿(去皮)',k:180},{n:'烤蔬菜',k:80},{n:'意面（少酱）',k:280}],
   snack:[],
   dinner:[{n:'2煮蛋',k:140},{n:'玉米',k:106},{n:'青菜',k:50}]
@@ -5116,7 +5116,7 @@ function renderMana(){
     const rows=arr.length?arr.map((f,i)=>`<div class="mrow"><span>${escapeHtml(f.n)}${f.qty&&f.qty!==1?(' ×'+f.qty):''} (${f.k}kcal)</span><span class="x" onclick="delFood('${meal}',${i})">✕</span></div>`).join(''):'<p class="hint" style="margin:2px 0">未记录</p>';
     return `<div class="meal"><div class="mh"><span>${name}</span><span class="mk">${mealKcal(arr)} kcal</span></div>${rows}
       <div class="inline"><input id="food_${meal}" type="text" placeholder="如：米饭1碗 / 蛋白粉 120（名字+热量=自定义）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="suggestFood('${meal}')" onfocus="suggestFood('${meal}')" oncompositionend="suggestFood('${meal}')" />
-      <button class="mini accent" onclick="addFoodTyped('${meal}')">添加</button>${(!dietPlanToday().free && meal==='breakfast')?`<button class="mini line sm" onclick="addDietMeal('${meal}')" title="套用今日指南的${name}计划">📋 套用</button>`:''}</div>
+      <button class="mini accent" onclick="addFoodTyped('${meal}')">添加</button>${(!dietPlanToday().free && meal==='breakfast')?`<button class="mini line sm" onclick="addDietMeal('${meal}')" title="套用早餐：2煮蛋 + 牛奶咖啡（主食请自行登记）">📋 套用</button>`:''}</div>
       <div class="inline kcal-row" style="margin-top:2px"><span class="kcal-label">✨</span><input id="cfName_${meal}" type="text" placeholder="自定义食物名（可留空）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0" /><input id="kcal_${meal}" type="number" inputmode="numeric" min="0" step="1" placeholder="热量" style="width:80px" /> <button class="mini" onclick="addCustomFood('${meal}')">添加</button></div>
       <div id="foodSug_${meal}" class="sug"></div><div id="foodPrev_${meal}" class="prev"></div></div>`;
   }).join('');

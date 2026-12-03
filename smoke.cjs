@@ -240,6 +240,12 @@ if(htmlJs){
   else bad('三个折叠区缺失');
   if(htmlJs.includes("(!dietPlanToday().free && meal==='breakfast')")) ok('饮食模块套用按钮仅早餐');
   else bad('饮食模块套用按钮条件未改');
+  // v2026-12-02e：早餐套用只写 2煮蛋 + 牛奶咖啡，主食（馒头 / 全麦面包）由用户自行登记
+  const bfMatch=[htmlJs.match(/function dietTrain\(\)[\s\S]*?breakfast:\[([^\]]*)\]/), htmlJs.match(/function dietRest\(\)[\s\S]*?breakfast:\[([^\]]*)\]/)];
+  if(bfMatch.length===2 && bfMatch.every(m=>m && m[1].includes("n:'2煮蛋',k:140") && m[1].includes("n:'牛奶咖啡',k:120") && !m[1].includes('面包'))) ok('早餐套用仅含 2煮蛋+牛奶咖啡（训练日 / 休息日）');
+  else bad('早餐套用仍含主食项或缺少固定两项');
+  if(htmlJs.includes('套用早餐：2煮蛋 + 牛奶咖啡（主食请自行登记）')) ok('早餐套用按钮 title 已提示主食自行登记');
+  else bad('早餐套用按钮 title 未更新');
   if(/TRAIN_PLAN[\s\S]*?坐姿弯举/.test(htmlJs)) ok('训练计划已按文档更新（含坐姿弯举等动作）');
   else bad('训练计划未包含文档动作（坐姿弯举缺失）');
   // v2026-10-10b / v2026-10-29a：内置笔记改版（正文覆盖 + 问答去重追加，旧问答保留）
@@ -372,7 +378,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 120;
+  const MIN_SW = 121;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -2031,11 +2037,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-02d\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-02e\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v120') ok('P4 SW 缓存名已随部署递增：v120');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v121') ok('P4 SW 缓存名已随部署递增：v121');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
