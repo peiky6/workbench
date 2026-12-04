@@ -300,6 +300,11 @@
   .sug button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;cursor:pointer;color:var(--ink);}
   .sug button:hover{border-color:var(--accent);background:#f3f9fe;}
   .sug .k{font-size:12px;color:var(--sub);font-weight:700;white-space:nowrap;}
+  .str-detail{margin:4px 2px 8px;padding:8px 10px;border:1px dashed var(--line);border-radius:12px;background:#fafdff;}
+  .str-toggle{font-size:12px;color:var(--accent);cursor:pointer;font-weight:700;}
+  .str-hint{font-size:11px;color:var(--sub);margin-bottom:4px;}
+  .str-fields .inline{margin:4px 0;}
+  .str-fields input{width:76px;font-size:13px;}
   .inline input{border:1.5px solid var(--line);border-radius:12px;padding:10px;font-size:14px;outline:none;flex:1;min-width:0;}
   .inline input:focus{border-color:var(--accent);}
   .foodpick{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;font-size:14px;outline:none;background:#fff;margin-bottom:8px;color:var(--ink);}
@@ -1259,7 +1264,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-03b';
+const APP_VERSION = '2026-12-04a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -5106,7 +5111,7 @@ function renderMana(){
     return `<p class="hint" style="margin-top:6px">🎯 目标体重 <b>${gw}kg</b>，当前 <b>${lw}kg</b>，${diff>0?('还差 '+diff+'kg 要减 💪'):(diff<0?('已低于目标 '+(-diff)+'kg'):'已达成目标 🎉')}。${pstr?(' · '+pstr):''}</p>`; })();
 
   // 运动
-  const exHtml = (t.exercises.length? t.exercises.map((e,i)=>`<div class="mrow"><span>${escapeHtml(e.n)}${e.min?(' · '+e.min+'分钟'):''}${e.estMin?'<em class="estnote">（默认 30 分钟 按体重估算）</em>':''} · ${e.kcal}kcal</span><span class="x" onclick="delEx(${i})">✕</span></div>`).join('') : '<p class="hint">还没记录运动</p>');
+  const exHtml = (t.exercises.length? t.exercises.map((e,i)=>`<div class="mrow"><span>${escapeHtml(e.n)}${e.min?(' · '+e.min+'分钟'):''}${e.estMin?'<em class="estnote">（默认 30 分钟 按体重估算）</em>':''}${strengthDetailStr(e)} · ${e.kcal}kcal</span><span class="x" onclick="delEx(${i})">✕</span></div>`).join('') : '<p class="hint">还没记录运动</p>');
   const exTotal = t.exercises.reduce((s,e)=>s+e.kcal,0);
 
   // 饮食
@@ -5159,12 +5164,13 @@ function renderMana(){
       <div class="ltitle">🏃 运动（输入即算卡路里 · 支持模糊搜索）</div>
       <p class="hint" style="margin:2px 2px 8px">⚠️ 左手腱鞘炎：掌撑/握重动作做不了，课前说明换前臂支撑。</p>
       <div class="inline">
-        <input id="exText" type="text" placeholder="如：跑步 30分钟 / 椭圆机 250大卡" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="suggestExercise()" oncompositionend="suggestExercise()" onfocus="suggestExercise()" />
+        <input id="exText" type="text" placeholder="如：跑步 30分钟 / 椭圆机 250大卡" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="suggestExercise();updateStrengthBox()" oncompositionend="suggestExercise();updateStrengthBox()" onfocus="suggestExercise();updateStrengthBox()" />
         <button class="mini accent" onclick="addExTyped()">添加</button>
       </div>
-      <div class="inline kcal-row" style="margin-top:2px"><span class="kcal-label">✨</span><input id="ceName" type="text" placeholder="自定义运动名（可留空）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0" /><input id="ceKcal" type="number" inputmode="numeric" min="0" step="1" placeholder="消耗" style="width:80px" /> <button class="mini" onclick="addCustomExercise()">添加</button></div>
+      <div class="inline kcal-row" style="margin-top:2px"><span class="kcal-label">✨</span><input id="ceName" type="text" placeholder="自定义运动名（可留空）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="updateStrengthBox()" style="flex:1;min-width:0" /><input id="ceKcal" type="number" inputmode="numeric" min="0" step="1" placeholder="消耗" style="width:80px" /> <button class="mini" onclick="addCustomExercise()">添加</button></div>
       <div id="exSug" class="sug"></div>
       <div id="exPrev" class="prev"></div>
+      <div id="strBox" class="str-detail" style="display:none"></div>
       ${exHtml}
       <div class="mrow" style="font-weight:800"><span>运动消耗合计</span><span>${exTotal} kcal</span></div>
     </div>
@@ -5265,6 +5271,7 @@ function manaHistoryHtml(){
       ${bmi?`<div class="mrow"><span>BMI</span><span>${bmi}</span></div>`:''}
       ${r.bmr!=null?`<div class="mrow"><span>基础代谢</span><span>${r.bmr} kcal</span></div>`:''}
       <div class="mrow"><span>运动消耗</span><span>${ex} kcal</span></div>
+      ${(r.exercises||[]).filter(e=>strengthDetailStr(e)).length?`<div class="mrow"><span>力量明细</span><span>${(r.exercises||[]).filter(e=>strengthDetailStr(e)).map(e=>escapeHtml(e.n)+strengthDetailStr(e)).join('；')}</span></div>`:''}
       <div class="mrow"><span>饮食摄入</span><span>${intake} kcal</span></div>
       ${r.note?`<div class="term-b">📝 ${escapeHtml(r.note)}</div>`:''}
     </div></details>`;
@@ -5347,6 +5354,60 @@ function matchExercise(text){
   // v18d 核心：按次固定的自定义运动（u===''）不该有时长，只记热量；不补默认 30
   return {ex, min:0, kcal:Math.round(ex.k||0), custom:true, name:ex.n, label:ex.n};
 }
+/* ===== 力量明细（v2026-12-04）：可选字段 sets/reps/wt，不参与热量计算，热量仍走原口径 ===== */
+const STRENGTH_NAMES = ['力量训练','杠铃雕塑','肌肉塑造','深蹲','负重深蹲','俯卧撑','引体向上','硬拉','卧推','器械划船','腿举机','坐姿腿屈伸','俯卧腿弯举','壶铃摆动','战绳','绳索面拉','坐姿绳索划船','器械高位下拉','器械推胸','反向蝴蝶机','史密斯机深蹲','保加利亚分腿蹲','坐姿弯举机','髋外展机','弹力带肩绕环','招财猫','臀桥','自重臀桥','箭步蹲'];
+function isStrengthEx(ex){
+  if(!ex) return false;
+  const n=(ex.n||'').replace(/\s+/g,'');
+  return STRENGTH_NAMES.indexOf(n)>=0;
+}
+let strMode='none', strExpanded=false;
+function strengthDetailStr(e){
+  let s='';
+  if(e.sets!=null && e.reps!=null) s=e.sets+'×'+e.reps;
+  else if(e.sets!=null) s=e.sets+'组';
+  else if(e.reps!=null) s=e.reps+'次';
+  if(e.wt!=null) s+=(s?' ':'')+'@'+e.wt+'kg';
+  return s?(' · '+s):'';
+}
+function updateStrengthBox(){
+  const box=document.getElementById('strBox'); if(!box) return;
+  const v=(document.getElementById('exText')||{}).value||'';
+  const ce=(document.getElementById('ceName')||{}).value||'';
+  const mt=matchExercise(v);
+  let mode='none';
+  if(mt && mt.ex && isStrengthEx(mt.ex)) mode='auto';
+  else if(mt && mt.unmatched) mode='manual';
+  else if(mt && mt.custom) mode=isStrengthEx({n:mt.name||''})?'auto':'manual';
+  if(mode==='none' && ce.trim()) mode='manual';
+  strMode=mode;
+  if(mode==='none'){ box.style.display='none'; box.innerHTML=''; return; }
+  const showFields=(mode==='auto')||strExpanded;
+  box.style.display='';
+  box.innerHTML=`<div class="str-hint">力量明细 · 可选（只记录，不参与热量计算）</div>`
+    + (mode==='manual'&&!strExpanded?`<div class="str-toggle" onclick="toggleStrengthBox()">＋ 记力量明细</div>`:'')
+    + (showFields?`<div class="str-fields inline"><input id="strSets" type="number" inputmode="numeric" min="0" step="1" placeholder="组数" style="width:70px" /><input id="strReps" type="number" inputmode="numeric" min="0" step="1" placeholder="次数" style="width:70px" /><input id="strWt" type="number" inputmode="decimal" min="0" step="0.5" placeholder="重量kg" style="width:80px" /></div>`:'');
+}
+function toggleStrengthBox(){ strExpanded=!strExpanded; updateStrengthBox(); }
+function clearStrengthBox(){
+  strExpanded=false;
+  ['strSets','strReps','strWt'].forEach(id=>{const e=document.getElementById(id); if(e) e.value='';});
+}
+function readStrength(){
+  const g=id=>{const e=document.getElementById(id); return e?String(e.value||'').trim():'';};
+  const o={};
+  const s=g('strSets'),r=g('strReps'),w=g('strWt');
+  if(s && Number(s)>0 && Number.isFinite(Number(s))) o.sets=Math.round(Number(s));
+  if(r && Number(r)>0 && Number.isFinite(Number(r))) o.reps=Math.round(Number(r));
+  if(w && Number(w)>0 && Number.isFinite(Number(w))) o.wt=Math.round(Number(w)*10)/10;
+  return o;
+}
+function attachStrength(rec){
+  if(!rec || strMode==='none') return;
+  const det=readStrength();
+  if(Object.keys(det).length) Object.assign(rec,det);
+  clearStrengthBox();
+}
 function previewEx(){
   const v=(document.getElementById('exText')||{}).value||'';
   const box=document.getElementById('exPrev'); if(!box) return;
@@ -5355,6 +5416,7 @@ function previewEx(){
   else if(mt && mt.ex){ const note=mt.estMin?'（默认 30 分钟 按体重估算）':`（按体重${effectiveWeight()}kg估算）`; box.innerHTML=`🔥 ${mt.ex.n} ${mt.min}分钟 · 约 <b>${mt.kcal} kcal</b>${note}`; box.className='prev ok'; }
   else if(mt && mt.unmatched){ box.innerHTML='⚠️ 未识别运动类型，已按文字记录（热量未计入）。可试试：跑步/跳绳/游泳/力量训练/核心雕塑/燃脂搏击，或写「运动名 热量」如：椭圆机 250大卡'; box.className='prev warn'; }
   else { box.innerHTML=''; }
+  updateStrengthBox();
 }
 function addExTyped(){
   const inp=document.getElementById('exText'); const v=inp.value;
@@ -5370,6 +5432,7 @@ function addExTyped(){
   }
   else if(mt && mt.ex){ const er={n:mt.ex.n,met:mt.ex.met,min:mt.min,kcal:mt.kcal}; if(mt.estMin) er.estMin=true; t.exercises.push(er); }
   else { if(!v.trim()) return toast('请输入运动内容'); t.exercises.push({n:v.trim(),min:0,kcal:0}); }
+  attachStrength(t.exercises[t.exercises.length-1]);
   t.done=true; t.ts=Date.now(); inp.value=''; save(); renderMana(); toast('已添加运动 🏃');
 }
 /* 自定义运动：名称（可留空）+ 消耗热量，与饮食「自定义食物」样式一致 */
@@ -5382,6 +5445,7 @@ function addCustomExercise(){
   const display=p.name||('自定义运动'+k+'kcal');
   const t=manaToday();
   t.exercises.push({n:display,min:(p.unit==='分钟'&&p.amount)?Math.round(p.amount):0,kcal:k});
+  attachStrength(t.exercises[t.exercises.length-1]);
   t.done=true; t.ts=Date.now();
   // v2026-11-18b：名字带时长 → 纯名字入库 + 按每分钟归一化；之后输入「椭圆机 42分钟」自动换算
   if(p.name){ if(p.unit==='分钟'&&p.amount) saveCustomExercise(p.name,k/p.amount,'分钟'); else saveCustomExercise(p.name,k); }
@@ -6318,14 +6382,14 @@ function exportModuleCSV(mod){
       const detail = exs.map(e=>{
         const nm = e.n || '';
         const min = Number(e.min)||0;
-        return min>0 ? (nm+' '+min+'分钟') : nm;
+        return (min>0 ? (nm+' '+min+'分钟') : nm) + strengthDetailStr(e);
       }).filter(Boolean).join('；');
       rows.push([d, r.trainDone?'是':'否', r.trainSkip?'是':'否', detail, exKcal||'']);
     });
     showCSVModal('training-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'mana-exercise'){
     // 运动消耗明细：一行一条运动记录（结构化，可直接进 Excel/Python 做分析）
-    rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '当日合计(kcal)', '训练完成', '标记不训练']);
+    rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '组数', '次数', '重量(kg)', '当日合计(kcal)', '训练完成', '标记不训练']);
     const records = rec('mana');
     Object.keys(records).sort().forEach(d=>{
       const r = records[d];
@@ -6333,7 +6397,8 @@ function exportModuleCSV(mod){
       if(!exs.length) return;
       const sum = exs.reduce((s,e)=>s+(Number(e.kcal)||0),0);
       exs.forEach(e=>{
-        rows.push([d, e.n||'', (Number(e.min)||0)||'', (e.met!=null?e.met:''), (Number(e.kcal)||0)||'', sum,
+        rows.push([d, e.n||'', (Number(e.min)||0)||'', (e.met!=null?e.met:''), (Number(e.kcal)||0)||'',
+          (e.sets!=null?e.sets:''), (e.reps!=null?e.reps:''), (e.wt!=null?e.wt:''), sum,
           r.trainDone?'是':'否', r.trainSkip?'是':'否']);
       });
     });

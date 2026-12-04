@@ -512,7 +512,7 @@ if(htmlJs){
     ["rows.push(['日期', '训练完成', '标记不训练', '运动明细', '运动消耗(kcal)'])", '训练打卡表补上运动明细与消耗'],
     ['if(!r.trainDone && !r.trainSkip && !exs.length) return;', '过滤条件放宽：有运动明细也算有效行'],
     ["} else if(mod === 'mana-exercise'){", '新增运动消耗明细导出分支'],
-    ["rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '当日合计(kcal)', '训练完成', '标记不训练'])", '明细表表头'],
+    ["rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '组数', '次数', '重量(kg)', '当日合计(kcal)', '训练完成', '标记不训练'])", '明细表表头（含力量明细三列）'],
     ["showCSVModal('exercise-' + td + '.csv'", '明细表文件名 exercise-*.csv'],
   ];
   for(const [token, desc] of exportTokens){
@@ -1132,6 +1132,56 @@ if(htmlJs){
   globalThis.__M=M;
 })(); }catch(e){ globalThis.__MERR=e.name+': '+e.message; }
 `;
+  // ===== 力量明细行为级（v2026-12-04）：可选字段 / 不进热量 / 自动展开 / 有氧不发字段 =====
+  const strengthScript = `
+;globalThis.__SERR=null;
+;try{ (function(){
+  const S={};
+  try{
+    state=defaultState();
+    // 1) 判定：库内力量动作 vs 有氧/操课
+    S.pull = isStrengthEx({n:'绳索面拉'});
+    S.row  = isStrengthEx({n:'坐姿绳索划船'});
+    S.squat= isStrengthEx({n:'负重深蹲'});
+    S.run  = isStrengthEx({n:'跑步'});
+    S.zumba= isStrengthEx({n:'跳舞'});
+    // 2) 热量不受明细影响：同一输入，mt 的 kcal 恒定
+    const w=effectiveWeight();
+    S.kcalPlain = matchExercise('绳索面拉 30分钟').kcal;
+    S.kcalExpect = Math.round(3.5*w*30/60);
+    // 3) 明细字段读写：readStrength 从 mock DOM 取值，attachStrength 附加到最后一条
+    const els={strSets:null,strReps:null,strWt:null};
+    const mkIn=v=>({value:v});
+    els.strSets=mkIn('4'); els.strReps=mkIn('15'); els.strWt=mkIn('15');
+    const origGet=document.getElementById;
+    document.getElementById=function(id){ return (id in els)?els[id]:origGet(id); };
+    strMode='auto';
+    const rec={n:'绳索面拉',min:30,kcal:S.kcalPlain};
+    attachStrength(rec);
+    S.rec=rec;
+    // 空明细不写字段
+    els.strSets=mkIn(''); els.strReps=mkIn(''); els.strWt=mkIn('');
+    strMode='auto';
+    const rec2={n:'坐姿绳索划船',min:30,kcal:200};
+    attachStrength(rec2);
+    S.rec2=rec2;
+    // 有氧路径：strMode=none，即使 DOM 有值也不附加
+    els.strSets=mkIn('4'); els.strReps=mkIn('15'); els.strWt=mkIn('15');
+    strMode='none';
+    const rec3={n:'跑步',min:30,kcal:300};
+    attachStrength(rec3);
+    S.rec3=rec3;
+    document.getElementById=origGet;
+    // 4) 回显格式
+    S.label1=strengthDetailStr({sets:4,reps:15,wt:15});
+    S.label2=strengthDetailStr({sets:4});
+    S.label3=strengthDetailStr({});
+    // 5) 历史记录缺字段不报错
+    S.labelOld=strengthDetailStr({n:'跑步',min:30,kcal:300});
+  }catch(e){ S.err=e.name+': '+e.message; }
+  globalThis.__S=S;
+})(); }catch(e){ globalThis.__SERR=e.name+': '+e.message; }
+`;
   // ===== 晚餐正经饭模块行为级（v2026-11-24a）：三态 / 取消勾选 / 晚型 fallback / 备注裁剪 / 统计 =====
   const dinnerScript = `
 ;globalThis.__DERR=null;
@@ -1340,7 +1390,7 @@ if(htmlJs){
 })(); }catch(e){ globalThis.__TRERR=e.name+': '+e.message; }
 `;
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + dinnerScript + v2Script + trainScript, ctx, {filename:'index.html', timeout:15000});
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -1691,6 +1741,37 @@ if(htmlJs){
     if(M.ePerMin && M.ePerMin.min===30 && M.ePerMin.estMin===true && M.ePerMin.perMin===true)
       ok('T26 自定义按分钟「椭圆机」无时长 → 默认 30 + estMin + perMin');
     else bad('T26 自定义按分钟默认时长错误', JSON.stringify(M.ePerMin));
+  }
+
+  // ===== 力量明细（v2026-12-04）=====
+  if(ctx.__SERR) bad('力量明细校验脚本异常', ctx.__SERR);
+  const S=ctx.__S||{};
+  if(S.err) bad('力量明细执行异常', S.err);
+  else{
+    if(S.pull===true && S.row===true && S.squat===true)
+      ok('T27 库内力量动作判定：绳索面拉 / 坐姿绳索划船 / 负重深蹲');
+    else bad('T27 库内力量动作判定错误', JSON.stringify({pull:S.pull,row:S.row,squat:S.squat}));
+    if(S.run===false && S.zumba===false)
+      ok('T27 有氧/操课不判为力量：跑步 / 跳舞');
+    else bad('T27 有氧误判为力量', JSON.stringify({run:S.run,zumba:S.zumba}));
+    if(S.kcalPlain===S.kcalExpect)
+      ok('T27 热量口径不变：绳索面拉 30分钟 = MET 3.5×体重×30÷60');
+    else bad('T27 热量被明细改动', JSON.stringify({got:S.kcalPlain,expect:S.kcalExpect}));
+    if(S.rec && S.rec.sets===4 && S.rec.reps===15 && S.rec.wt===15)
+      ok('T27 明细字段可附加：sets/reps/wt 写入运动记录');
+    else bad('T27 明细字段附加失败', JSON.stringify(S.rec));
+    if(S.rec2 && S.rec2.sets===undefined && S.rec2.reps===undefined && S.rec2.wt===undefined)
+      ok('T27 空明细不写字段：留空提交无 sets/reps/wt');
+    else bad('T27 空明细误写字段', JSON.stringify(S.rec2));
+    if(S.rec3 && S.rec3.sets===undefined && S.rec3.reps===undefined && S.rec3.wt===undefined)
+      ok('T27 有氧路径不附加明细：strMode=none 时 DOM 有值也不写');
+    else bad('T27 有氧路径误带明细', JSON.stringify(S.rec3));
+    if(S.label1===' · 4×15 @15kg' && S.label2===' · 4组' && S.label3==='')
+      ok('T27 回显格式：4×15 @15kg / 单项 / 空');
+    else bad('T27 回显格式错误', JSON.stringify({a:S.label1,b:S.label2,c:S.label3}));
+    if(S.labelOld==='')
+      ok('T27 历史记录缺字段不报错：strengthDetailStr 返回空');
+    else bad('T27 历史缺字段回显异常', S.labelOld);
   }
 
   // ===== T22：晚餐正经饭模块（v2026-11-24a） =====
@@ -2044,11 +2125,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-03b\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-04a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v123') ok('P4 SW 缓存名已随部署递增：v123');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v124') ok('P4 SW 缓存名已随部署递增：v124');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
