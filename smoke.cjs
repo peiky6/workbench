@@ -163,6 +163,8 @@ if(htmlJs){
     ['function openBatchTrain', '批量补训练弹窗'],
     ['function doBatchTrain', '批量补训练执行'],
     ['批量补训练达成', '训练卡批量补按钮'],
+    ['只能补到昨天', '训练批量补卡拒绝今天/未来（文案）'],
+    ["if(ev>=today()){ toast('批量补训练只到昨天", '训练批量补卡拒绝今天/未来（逻辑）'],
     ['function toggleTrainSkip', '今日不训练标记'],
     ['trainSkip', '训练跳过字段(JS 内)'],
     ['function bookPagesMap', '每书页数快照'],
@@ -397,6 +399,15 @@ if(htmlJs){
     ['function weeklyTasksHtml', '本周任务卡片'],
     ['function ieltsWeekOutput', '本周雅思产出物统计'],
     ['function ieltsExamCountdownHtml', '雅思考试倒计时横幅'],
+    ['function openIeltsMakeup', '雅思补打卡弹层'],
+    ['function doIeltsMakeup', '雅思单日补卡'],
+    ['function doBatchIeltsMakeup', '雅思批量补卡'],
+    ['function ieltsPartsSyncOn', '雅思补卡 parts 映射'],
+    ['function migrateIeltsDoneFlags', '雅思 done 字段迁移'],
+    ['parts.listening && parts.listening.done', 'CSV 听力列 key 修正'],
+    ['parts.speaking && parts.speaking.done', 'CSV 口语列 key 修正'],
+    ['parts.reading && parts.reading.done', 'CSV 阅读列 key 修正'],
+    ['parts.writing && parts.writing.done', 'CSV 写作列 key 修正'],
     ['function weekKeyOf', '周起始日计算'],
     ['function ymdToDate', '日期字符串转 Date'],
     ['function qaWeekList', '每周5条自测抽题'],
@@ -1271,6 +1282,30 @@ if(htmlJs){
     D.nAllFilled=batchDinnerOk(filledDay, filledDay);
     toast=_toast;
     D.allFilledToast=captured;
+    // v2026-12-04：雅思补卡映射 + 口径修复（纯数据层，避开 DOM 输入依赖）
+    state=defaultState();
+    const imDate1=addDays(td,-3);
+    const imenu1=ieltsMenuEnsureOn(imDate1);
+    imenu1.picks=[1,6]; imenu1.done[1]=true; imenu1.done[6]=true;
+    ieltsPartsSyncOn(imDate1,1); ieltsPartsSyncOn(imDate1,6); syncIeltsDone(imDate1);
+    const imRec1=rec('ielts')[imDate1];
+    D.imPicks=imenu1.picks.slice(); D.imDone=!!imRec1.done; D.imWeek=ieltsMenuWeekDone(imDate1); D.imTop=isDone('ielts',imDate1);
+    const imParts1=imRec1.parts||{};
+    D.imParts={l:!!(imParts1.listening&&imParts1.listening.done), r:!!(imParts1.reading&&imParts1.reading.done), s:!!(imParts1.speaking&&imParts1.speaking.done)};
+    // 单词项无 tag → 不写 parts
+    const imDate2=addDays(td,-4);
+    const imenu2=ieltsMenuEnsureOn(imDate2);
+    imenu2.picks=[10]; imenu2.done[10]=true; ieltsPartsSyncOn(imDate2,10); syncIeltsDone(imDate2);
+    D.imWordNoParts=Object.keys(rec('ielts')[imDate2].parts||{}).length;
+    // 历史分叉：r.done=false 但 picks 已全 done → 迁移修正且幂等
+    state=defaultState();
+    const imFixDate=addDays(td,-2);
+    rec('ielts')[imFixDate]={menu:{picks:[1],done:{1:true},notes:{}},done:false,ts:1};
+    D.imBefore={top:isDone('ielts',imFixDate), week:ieltsMenuWeekDone(imFixDate)};
+    D.imFixed=migrateIeltsDoneFlags(state);
+    D.imAfter={top:isDone('ielts',imFixDate), week:ieltsMenuWeekDone(imFixDate)};
+    D.imFixedAgain=migrateIeltsDoneFlags(state);
+    D.imMenuLen=IELTS_MENU.length; D.imCatLen=IELTS_MENU_CATS.length;
   }catch(e){ D.err=e.name+': '+e.message; }
   globalThis.__D=D;
 })(); }catch(e){ globalThis.__DERR=e.name+': '+e.message; }
@@ -1829,6 +1864,19 @@ if(htmlJs){
     if(D.nAllFilled===0 && /无需补记/.test(D.allFilledToast||'')) ok('T22 批量补记全已填时给出明确 toast');
     else bad('T22 批量补记全已填时缺 toast', JSON.stringify({n:D.nAllFilled,toast:D.allFilledToast}));
 
+    // ===== T30：雅思补卡（v2026-12-04） =====
+    if(D.imPicks && D.imPicks.length===2 && D.imDone && D.imWeek && D.imTop) ok('T30 雅思补卡：menu 写入后 r.done / 周视图 / 顶部统计一致');
+    else bad('T30 雅思补卡口径不一致', JSON.stringify({picks:D.imPicks,done:D.imDone,week:D.imWeek,top:D.imTop}));
+    if(D.imParts && D.imParts.l && D.imParts.r && !D.imParts.s) ok('T30 parts 映射：听→listening、读→reading，说不误写');
+    else bad('T30 parts 映射失败', JSON.stringify(D.imParts));
+    if(D.imWordNoParts===0) ok('T30 单词项 tag 为空，不写 parts');
+    else bad('T30 单词项误写 parts', String(D.imWordNoParts));
+    if(D.imBefore && D.imBefore.top===false && D.imBefore.week===true && D.imFixed===1 && D.imAfter && D.imAfter.top===true && D.imFixedAgain===0)
+      ok('T31 迁移修复 r.done 分叉且幂等（周视图与顶部统计对齐）');
+    else bad('T31 迁移修复失败', JSON.stringify({before:D.imBefore,fixed:D.imFixed,after:D.imAfter,again:D.imFixedAgain}));
+    if(D.imMenuLen===10 && D.imCatLen===1) ok('T32 菜单精简为 10 项 / 1 类（简历+手册已删）');
+    else bad('T32 菜单数量不符', JSON.stringify({menu:D.imMenuLen,cats:D.imCatLen}));
+
     // ===== T23：三选一菜单 + 放纵额度 + 统计（v2026-11-24b） =====
     if(ctx.__V2ERR) bad('三选一/额度模块校验脚本异常', ctx.__V2ERR);
     const V=ctx.__V2||{};
@@ -2125,11 +2173,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-04a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-04c\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v124') ok('P4 SW 缓存名已随部署递增：v124');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v126') ok('P4 SW 缓存名已随部署递增：v126');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');

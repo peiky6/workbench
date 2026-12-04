@@ -446,10 +446,6 @@
   .imenu-dur{margin-left:auto;font-size:10.5px;color:var(--sub);background:#f1f3f5;border-radius:20px;padding:0 7px;font-weight:600;}
   .imenu-badge{font-size:10.5px;background:var(--accent2);color:#fff;border-radius:20px;padding:0 7px;font-weight:700;}
   .imenu-how{font-size:11.5px;color:var(--sub);line-height:1.5;}
-  .imenu-combo{margin-top:14px;background:#fdf6ec;border:1px solid #f3e2c3;border-radius:12px;padding:8px 11px;font-size:12.5px;color:#8a5a1e;line-height:1.75;}
-  .imenu-combo summary{cursor:pointer;font-weight:700;}
-  .imenu-combo-body{padding-top:6px;}
-  .imenu-combo-body p{margin:0 0 4px;}
   @media (max-width:400px){ .imenu-grid{grid-template-columns:1fr;} }
   .istat-h{display:flex;align-items:center;gap:6px;font-size:14px;}
   .iemoji{font-size:16px;}
@@ -1014,6 +1010,7 @@ function load(){
     migrateOutputs(s);
     migrateDinnerNotesToOutputs(s);   // v2026-12-02a：历史晚餐未达成原因 → 我的产出；幂等
     migrateCustomEntries(s);   // v2026-11-18b：脏名字「腰果42g」→「腰果」+基准；幂等，不动历史流水
+    migrateIeltsDoneFlags(s);  // v2026-12-04：雅思 r.done 与 menu 口径对齐；幂等，只改 done 字段
     s.settings.readGoal = s.settings.readGoal||5;
     // 基线标记立即落盘（不触发 save/自动上传）：否则打开后未操作就关闭，下次启动会重复 +1
     if(_baselineFresh){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(persistSafe(s))); }catch(e){ console.warn('baseline persist fail', e); } }
@@ -1264,7 +1261,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-04a';
+const APP_VERSION = '2026-12-04c';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -3024,6 +3021,19 @@ const IELTS_PARTS=[
 function getIeltsPart(date,key){ const r=rec('ielts')[date]; if(!r||!r.parts||!r.parts[key]) return {done:false,note:'',sub:{}}; return r.parts[key]; }
 function ieltsPartMut(date,key){ const m=rec('ielts'); m[date]=m[date]||{}; m[date].parts=m[date].parts||{}; m[date].parts[key]=m[date].parts[key]||{done:false,note:'',sub:{}}; return m[date].parts[key]; }
 function syncIeltsDone(date){ const m=rec('ielts'); const r=m[date]||{}; if(!m[date]) m[date]=r; const menu=r.menu; r.done=!!(menu&&menu.picks&&menu.picks.length&&menu.picks.every(id=>menu.done&&menu.done[id])); r.ts=Date.now(); }
+/* v2026-12-04：修复历史 r.done 与 menu 现场判定分叉（ieltsMenuPick 移除项曾漏同步，
+   表现为周视图绿格但顶部连续天数/累计打卡不认）。幂等：只重算 r.done，不动 picks/done/notes/parts；
+   无 menu 的 parts-only 老数据不处理，保留原状。 */
+function migrateIeltsDoneFlags(s){
+  const recs=(s&&s.modules&&s.modules.ielts&&s.modules.ielts.records)||{};
+  let fixed=0;
+  Object.keys(recs).forEach(ds=>{
+    const r=recs[ds]; if(!r||!r.menu||!r.menu.picks||!r.menu.picks.length) return;
+    const want=r.menu.picks.every(id=>r.menu.done&&r.menu.done[id]);
+    if(r.done!==want){ r.done=want; r.ts=Date.now(); fixed++; }
+  });
+  return fixed;
+}
 function toggleIeltsPart(key){ const date=today(); const p=ieltsPartMut(date,key); p.done=!p.done; syncIeltsDone(date); const nm=(IELTS_PARTS.find(x=>x.key===key)||{}).name||key; save(); renderModule('ielts'); toast(p.done?nm+' 已标记完成 ✅':nm+' 已取消'); }
 function toggleIeltsSub(key,sub){ const date=today(); const p=ieltsPartMut(date,key); p.sub=p.sub||{}; p.sub[sub]=!p.sub[sub]; save(); renderModule('ielts'); }
 function setIeltsNote(key,val){ const date=today(); const p=ieltsPartMut(date,key); p.note=val; save(); }
@@ -3040,25 +3050,17 @@ const IELTS_MENU=[
   {id:7, cat:'IELTS', emoji:'📖', name:'阅读·泛读', how:'读 1 篇感兴趣领域的英文文章，只求大意', dur:'15min', tag:'读'},
   {id:8, cat:'IELTS', emoji:'✍️', name:'写作·小作文', how:'写 1 篇小作文（图表题），或大作文写提纲', dur:'25-30min', tag:'写', out:1},
   {id:9, cat:'IELTS', emoji:'✍️', name:'写作·仿写', how:'选范文 1 段，模仿句式重写一遍', dur:'15-20min', tag:'写', out:1},
-  {id:10, cat:'IELTS', emoji:'🔤', name:'单词', how:'背 20 个新词 + 复习昨天的（保底项）', dur:'10-15min', tag:''},
-  {id:11, cat:'RESUME', emoji:'📄', name:'简历·熟读', how:'跟读网页练 1 段简历（5-8 句），刷到流利', dur:'15min', tag:''},
-  {id:12, cat:'RESUME', emoji:'🗣️', name:'简历·复述', how:'用「背景→问题→方案→结果」框架，英文讲 1 个项目故事', dur:'15-20min', tag:'', out:1},
-  {id:13, cat:'RESUME', emoji:'🎯', name:'简历·面试问答', how:'模拟面试：walk me through a project you led…', dur:'15min', tag:'', out:1},
-  {id:14, cat:'RESUME', emoji:'🗂️', name:'简历·词汇', how:'挑 3 个简历里的词（如 orchestrate），找同义替换扩展', dur:'10-15min', tag:''},
-  {id:15, cat:'HANDBOOK', emoji:'📘', name:'手册·场景跟读', how:'选 1 个场景（站会 / 邮件 / 合规…）练 10 句', dur:'15min', tag:''},
-  {id:16, cat:'HANDBOOK', emoji:'🎭', name:'手册·场景演练', how:'挑 1 个场景，自己扮演双方把对话演出来', dur:'10-15min', tag:'', out:1},
-  {id:17, cat:'HANDBOOK', emoji:'📧', name:'手册·邮件写作', how:'用邮件句式，写一封真实的模拟邮件', dur:'15min', tag:'', out:1},
-  {id:18, cat:'HANDBOOK', emoji:'⚡', name:'手册·短语速查', how:'过一遍 20 个高频短语，造句加深记忆', dur:'10min', tag:''}
+  {id:10, cat:'IELTS', emoji:'🔤', name:'单词', how:'背 20 个新词 + 复习昨天的（保底项）', dur:'10-15min', tag:''}
 ];
+/* v2026-12-04：删除简历 / 日常手册两类（用户基本不用）。id 1-10 保留原编号，历史数据里残留的
+   11-18 由各处 IELTS_MENU.find 的 !it 保护兜住，不显示、不报错；CSV 导出显示 #id。 */
 const IELTS_MENU_CATS=[
-  {key:'IELTS', label:'雅思 · 听说读写', emoji:'📚'},
-  {key:'RESUME', label:'简历 · 实用表达（投递面试用）', emoji:'📄'},
-  {key:'HANDBOOK', label:'日常手册 · 场景英语（入职沟通用）', emoji:'📘'}
+  {key:'IELTS', label:'雅思 · 听说读写 + 单词（保底）', emoji:'📚'}
 ];
 function ieltsMenuToday(){ const d=today(); const m=rec('ielts'); m[d]=m[d]||{}; if(!m[d].menu) m[d].menu={picks:[],done:{},notes:{}}; return m[d].menu; }
 function ieltsMenuPick(id){
   const t=ieltsMenuToday(); const i=t.picks.indexOf(id);
-  if(i>=0){ t.picks.splice(i,1); delete t.done[id]; save(); renderModule('ielts'); toast('已从今日任务移除 ✕'); return; }
+  if(i>=0){ t.picks.splice(i,1); delete t.done[id]; syncIeltsDone(today()); save(); renderModule('ielts'); toast('已从今日任务移除 ✕'); return; }
   if(t.picks.length>=2){ toast('菜单制原则：每天最多选 2 项（状态再差也保底 1 项）⚠️'); return; }
   t.picks.push(id); save(); renderModule('ielts'); toast('已加入今日任务 ✅');
 }
@@ -3089,7 +3091,7 @@ function ieltsStatsHtml(){
     <div class="istat-sub">本周打卡 <b>${weekCnt}</b> 天 · 每天 1-2 项，保底 1 项</div>
     <div class="ltitle" style="margin-top:10px">🔄 本周听说读写覆盖（不偏科铁律）</div>
     <div>${tags}</div>
-    <p class="hint">听说读写各至少碰 1 次即可；可通过组合一次练两项（如「口语录音 + 简历复述」）。</p>
+    <p class="hint">听说读写各至少碰 1 次即可；可通过组合一次练两项（如「口语录音 + 写作·小作文」）。</p>
     <div class="ltitle" style="margin-top:10px">📤 本周输出（每周 1 次 · 必须有产出物）</div>
     ${outHtml}
     <p class="hint">算输出的项目：${outNames}。背单词、泛听、看课不算——它们是输入，做完也不会被检验。</p></div>`;
@@ -3118,9 +3120,9 @@ function ieltsGoalHtml(){
 function ieltsPhaseNotice(){
   const key=String(new Date().getFullYear())+String(new Date().getMonth()+1).padStart(2,'0')+String(new Date().getDate()).padStart(2,'0');
   if(key<'20260815'){
-    return `<div class="notice">🗓️ <b>8/15 前（输入期）</b>：口语 = 看课 + 影子跟读搭地基，不算拖沓。8/15 起（开口期）：每天必须录音至少 1 条，直接用简历里的项目故事练。</div>`;
+    return `<div class="notice">🗓️ <b>8/15 前（输入期）</b>：口语 = 看课 + 影子跟读搭地基，不算拖沓。8/15 起（开口期）：每天必须录音至少 1 条。</div>`;
   }
-  return `<div class="notice">🗓️ <b>8/15 起（开口期）</b>：口语必须每天录音至少 1 条，素材用简历项目故事（背景→问题→方案→结果框架），一箭双雕：雅思口语 + 外企面试。</div>`;
+  return `<div class="notice">🗓️ <b>8/15 起（开口期）</b>：口语必须每天录音至少 1 条，素材自选（工作场景 / 生活话题均可）。</div>`;
 }
 function ieltsLearn(){
   const t=ieltsMenuToday();
@@ -3148,28 +3150,20 @@ function ieltsLearn(){
       <button class="mtoggle line" onclick="ieltsMenuPick(${it.id})">✕ 移除</button>
     </div>`;
   }).join(''):'<div class="notice">🍽️ 今天还没点菜：去下面菜单选 1-2 项加入今日任务；状态再差也做 1 项（10 分钟单词也算）。</div>';
-  const combos=`<details class="imenu-combo"><summary>🧭 懒得选？抄作业（搭配参考）</summary><div class="imenu-combo-body">
-    <p>· 精力好：💬 口语·开口录音 + 🗣️ 简历·复述（一箭双雕）</p>
-    <p>· 精力一般：🎧 听力·泛听 + 📘 手册·场景跟读</p>
-    <p>· 想输出：✍️ 写作·小作文 + 📧 手册·邮件写作</p>
-    <p>· 碎片时间：🔤 单词 + 🎧 听力·泛听</p>
-    <p>· 面试临近：🎯 简历·面试问答 + 🗣️ 简历·复述</p>
-    <p>· 只想躺平：⚡ 手册·短语速查（10 分钟搞定）</p>
-  </div></details>`;
   return `<div class="learn">
     <div class="ltitle">🎯 雅思 · 菜单制学习（每天点 1-2 项）</div>
-    <p class="hint">18 个小项分 3 类：雅思听说读写 / 简历 / 日常手册。每天任选 <b>1-2 项</b>点进今日任务，完成后打勾。三条铁律：<b>不偏科</b>（本周听说读写各碰≥1次）、<b>保底</b>（状态再差做 1 项）、<b>断了不补</b>（漏一天从今天继续，不回溯不内疚）。</p>
+    <p class="hint">10 个小项（听说读写 9 项 + 单词保底）：每天任选 <b>1-2 项</b>点进今日任务，完成后打勾。三条铁律：<b>不偏科</b>（本周听说读写各碰≥1次）、<b>保底</b>（状态再差做 1 项）、<b>断了可补</b>（只补确实做了忘打卡的日子，别补没做的）。</p>
     ${ieltsPhaseNotice()}
     ${ieltsGoalHtml()}
     ${ieltsStatsHtml()}
     <div class="dcard" style="margin-top:10px"><div class="ltitle">📚 雅思打卡周视图（近 4 周）</div>
       ${weekGridHtml(ds=>ieltsMenuWeekDone(ds), 4)}
       <p class="hint">每格=一天（周一~周日），绿=当天完成了菜单制任务（1-2 项）；今天之后为虚线占位。</p>
+      <button class="btn line w100" style="margin-top:8px" onclick="openIeltsMakeup()">🗓️ 补打卡（单日精确补 / 区间批量补）</button>
     </div>
     <div class="ltitle" style="margin-top:16px">🍽️ 今日任务（已选 ${t.picks.length}/2）</div>
     ${todayCards}
     ${cats}
-    ${combos}
   </div>`;
 }
 function showIeltsDay(ds){
@@ -3188,6 +3182,92 @@ function showIeltsDay(ds){
   document.getElementById('ieltsDayModal').classList.add('show');
 }
 function closeIeltsDay(){ document.getElementById('ieltsDayModal').classList.remove('show'); }
+/* ---- 雅思补打卡（v2026-12-04）：单日精确补 + 区间批量补 ----
+   复用训练/晚餐同款 sheet 弹层；只补历史（≤昨天），拒绝今天与未来；
+   补菜单时按 IELTS_MENU[].tag 同步写 parts（只置 done=true，不覆盖 note/sub）；
+   只补完全空白日，已有记录（哪怕没做完）一律跳过不覆盖。 */
+const IELTS_TAG_PART={'听':'listening','说':'speaking','读':'reading','写':'writing'};
+function ieltsMenuEnsureOn(ds){ const m=rec('ielts'); m[ds]=m[ds]||{}; if(!m[ds].menu) m[ds].menu={picks:[],done:{},notes:{}}; return m[ds].menu; }
+function ieltsPartsSyncOn(ds,id){
+  const it=IELTS_MENU.find(x=>x.id===id); if(!it||!it.tag) return;
+  const pk=IELTS_TAG_PART[it.tag]; if(!pk) return;
+  const r=rec('ielts')[ds]; if(!r) return;
+  r.parts=r.parts||{};
+  r.parts[pk]=r.parts[pk]||{done:false,note:'',sub:{}};
+  r.parts[pk].done=true; // 只置完成，保留已有笔记与子项
+}
+function ieltsAfterMakeup(){ renderModule('ielts'); render(); if(typeof renderMonthly==='function') renderMonthly(); }
+function openIeltsMakeup(){
+  const td=today(), yd=addDays(td,-1);
+  const grid=IELTS_MENU.map(it=>`<button type="button" class="mini line sm imk-pick" data-id="${it.id}" onclick="setIeltsMakeupPick(${it.id})" style="margin:2px 4px 2px 0">${it.emoji} ${it.name}</button>`).join('');
+  const opts=IELTS_MENU.map(it=>`<option value="${it.id}"${it.id===10?' selected':''}>${it.emoji} ${it.name}</option>`).join('');
+  document.getElementById('sheet').innerHTML=`
+    <h3>🗓️ 雅思补打卡</h3>
+    <p class="desc">只补历史漏打卡（≤ 昨天）；今天请用正常菜单打卡。补勾后按 <b>听/说/读/写</b> 自动同步四科，已有笔记与子项不动。</p>
+    <div class="mrow"><span>单日日期</span><input type="date" id="imDate" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+    <div style="margin:6px 0">${grid}</div>
+    <div class="inline"><input id="imNote" type="text" maxlength="100" placeholder="笔记 / 产出物（选填，≤100 字）" style="flex:1" /></div>
+    <p class="hint">最多选 2 项；输出型任务留产出物才计入本周输出。已有打卡的日子不会被覆盖。</p>
+    <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doIeltsMakeup()">确认补打卡这一天</button></div>
+    <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1b6ca8;list-style:none">📆 区间批量补（点开）</summary>
+      <p class="hint" style="margin:8px 0 4px">只补完全没有记录的日子；已有打卡（哪怕没做完）不改动。按所选保底项的 tag 同步四科；「单词」无 tag，不写四科。</p>
+      <div class="mrow"><span>起始日期</span><input type="date" id="imStart" value="${addDays(yd,-6)}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mrow"><span>结束日期</span><input type="date" id="imEnd" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mrow"><span>保底补卡项</span><select id="imFallback" style="width:180px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit">${opts}</select></div>
+      <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doBatchIeltsMakeup()">确认批量补卡</button></div>
+    </details>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="closeSheet()">关闭</button></div>`;
+  document.getElementById('sheet').dataset.imPicks='[]';
+  document.getElementById('sheetMask').classList.add('show');
+}
+function setIeltsMakeupPick(id){
+  const box=document.getElementById('sheet'); if(!box) return;
+  let picks=[]; try{ picks=JSON.parse(box.dataset.imPicks||'[]'); }catch(e){ picks=[]; }
+  const i=picks.indexOf(id);
+  if(i>=0) picks.splice(i,1);
+  else{ if(picks.length>=2){ toast('最多选 2 项（保底 1 项）'); return; } picks.push(id); }
+  box.dataset.imPicks=JSON.stringify(picks);
+  box.querySelectorAll('.imk-pick').forEach(b=>{ b.className='mini '+(picks.indexOf(Number(b.dataset.id))>=0?'accent':'line')+' sm imk-pick'; });
+}
+function doIeltsMakeup(){
+  const box=document.getElementById('sheet');
+  const ds=document.getElementById('imDate').value;
+  if(!ds){ toast('请先选择日期'); return; }
+  if(ds>=today()){ toast('只能补历史日期（≤ 昨天），今天请用正常菜单打卡'); return; }
+  let picks=[]; try{ picks=JSON.parse(box.dataset.imPicks||'[]'); }catch(e){ picks=[]; }
+  if(!picks.length){ toast('请至少选 1 个菜单项'); return; }
+  const r=rec('ielts')[ds];
+  if(r&&r.menu&&r.menu.picks&&r.menu.picks.length){ toast('该日已有打卡，请到当天内容页修改，不覆盖'); return; }
+  const menu=ieltsMenuEnsureOn(ds); const note=(document.getElementById('imNote').value||'').trim();
+  menu.picks=picks.slice(0,2);
+  picks.forEach(id=>{ menu.done[id]=true; if(note) menu.notes[id]=note; ieltsPartsSyncOn(ds,id); });
+  syncIeltsDone(ds); save(); closeSheet(); ieltsAfterMakeup();
+  toast('✅ 已补 '+ds+' · 周视图 / 统计已更新');
+}
+function doBatchIeltsMakeup(){
+  const sv=document.getElementById('imStart').value, ev=document.getElementById('imEnd').value;
+  const fb=Number(document.getElementById('imFallback').value)||10;
+  if(!sv||!ev){ toast('请先选择起止日期'); return; }
+  const sd=new Date(sv+'T00:00:00'), ed=new Date(ev+'T00:00:00');
+  if(isNaN(sd.getTime())||isNaN(ed.getTime())){ toast('日期格式有误'); return; }
+  if(sd>ed){ toast('起始日期不能晚于结束日期'); return; }
+  if(ev>=today()){ toast('批量补卡只到昨天，今天请用正常菜单打卡'); return; }
+  const recs=rec('ielts'); let n=0, skip=0; const d=new Date(sd.getTime());
+  while(d<=ed){
+    const ds=fmt(d); const r=recs[ds];
+    if(r&&r.menu&&r.menu.picks&&r.menu.picks.length) skip++;
+    else{
+      const menu=ieltsMenuEnsureOn(ds);
+      menu.picks=[fb]; menu.done[fb]=true; menu.notes[fb]='';
+      ieltsPartsSyncOn(ds,fb); syncIeltsDone(ds); n++;
+    }
+    d.setDate(d.getDate()+1);
+  }
+  if(!n){ toast('这些日子都已有打卡，无需补卡'); return; }
+  save(); closeSheet(); ieltsAfterMakeup();
+  toast('✅ 已批量补卡 '+n+' 天'+(skip?' · 跳过 '+skip+' 天已有记录':''));
+}
 function toggleListened(tag){
   const arr=state.ieltsListened;
   const i=arr.indexOf(tag);
@@ -4711,13 +4791,13 @@ function trainKcal(met,min){ return Math.round(met*effectiveWeight()*min/60); }
 function toggleTrainDone(){ const t=manaToday(); t.trainDone=!t.trainDone; if(t.trainDone) t.trainSkip=false; delete t.dietMode; t.ts=Date.now(); save(); renderMana(); toast(t.trainDone?'已标记今日训练完成 🏁 · 饮食切回训练日方案':'已撤销训练完成打卡'); }
 function toggleTrainSkip(){ const t=manaToday(); t.trainSkip=!t.trainSkip; if(t.trainSkip) t.trainDone=false; delete t.dietMode; t.ts=Date.now(); save(); renderMana(); toast(t.trainSkip?('今日已标记为不训练 🚫 · 饮食切到'+(isWeekendDay()?'「周末自由吃」':'「休息日」')+'方案'):'已撤销「今日不训练」'); }
 function openBatchTrain(){
-  const todayStr=today();
+  const yd=addDays(today(),-1);
   document.getElementById('sheet').innerHTML = `
     <h3>🗓️ 批量补训练达成</h3>
     <p class="desc">选择一段日期范围，系统会把范围内<b>每一天</b>的「训练达成」标记为已完成（仅补 trainDone，不改动体重/运动/饮食）。用于补记历史漏打卡。</p>
-    <div class="mrow"><span>起始日期</span><input type="date" id="btStart" value="2026-08-03" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
-    <div class="mrow"><span>结束日期</span><input type="date" id="btEnd" value="${todayStr}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
-    <p class="hint">结束日期默认今天；若今天还没去练，请把结束日改到昨天。</p>
+    <div class="mrow"><span>起始日期</span><input type="date" id="btStart" value="2026-08-03" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+    <div class="mrow"><span>结束日期</span><input type="date" id="btEnd" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+    <p class="hint">只能补到昨天；今天请用体重管理页的正常训练打卡入口，不在此补。</p>
     <div class="row">
       <button class="btn ghost" onclick="closeSheet()">取消</button>
       <button class="btn primary" onclick="doBatchTrain()">确认补卡</button>
@@ -4731,6 +4811,7 @@ function doBatchTrain(){
   const sd=new Date(sv+'T00:00:00'); const ed=new Date(ev+'T00:00:00');
   if(isNaN(sd)||isNaN(ed)){ toast('日期格式有误'); return; }
   if(sd>ed){ toast('起始日期不能晚于结束日期'); return; }
+  if(ev>=today()){ toast('批量补训练只到昨天，今天请用正常训练打卡'); return; }
   const recM=rec('mana'); let n=0; const d=new Date(sd.getTime());
   while(d<=ed){
     const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -5989,6 +6070,7 @@ function mergeState(remote){
     re.forEach(r=>{ if(!r||!r.n) return; const i=out.findIndex(x=>x.n===r.n); if(i<0) out.push({n:r.n,k:Number(r.k)||0}); });
     state.customExercises=out; }
   migrateCustomEntries(state); // v2026-11-18c：合并后再迁移一次，兜住云端/备份/快照回灌的旧脏名字（拉取/导入/恢复三出口共用此函数，幂等，不动历史流水）
+  migrateIeltsDoneFlags(state); // v2026-12-04：合并后重算雅思 r.done，兜住云端/备份回灌的旧分叉记录（幂等）
   // 笔记问答：跨端合并——远端笔记按标题补入本地没有的；问答按「问题|答案」去重，nid 经标题映射到本地笔记 id
   { const lf=state.notes||[], rf=remote.notes||[];
     const have=new Set(lf.map(n=>n.title));
@@ -6431,10 +6513,10 @@ function exportModuleCSV(mod){
       const done = (r.menu && r.menu.done) ? r.menu.done : {};
       const nm = id => { const it=IELTS_MENU.find(x=>x.id===id); return it ? ((it.emoji||'')+it.name) : ('#'+id); };
       rows.push([d,
-        parts.listen && parts.listen.done ? '是' : '否',
-        parts.speak && parts.speak.done ? '是' : '否',
-        parts.read && parts.read.done ? '是' : '否',
-        parts.write && parts.write.done ? '是' : '否',
+        parts.listening && parts.listening.done ? '是' : '否',
+        parts.speaking && parts.speaking.done ? '是' : '否',
+        parts.reading && parts.reading.done ? '是' : '否',
+        parts.writing && parts.writing.done ? '是' : '否',
         picks.map(nm).join('；'),
         picks.filter(id=>done[id]).map(nm).join('；')
       ]);
