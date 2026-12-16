@@ -143,6 +143,7 @@
   /* 求职面试模块 */
   .iv-card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:11px;box-shadow:var(--shadow);}
   .iv-card.upcoming{border-left:4px solid var(--accent);}
+  .iv-card.overdue{border-left:4px solid var(--warn);background:linear-gradient(90deg,#fffaf0,var(--card));}
   .iv-card.done{opacity:.65;border-left:4px solid var(--good);}
   .iv-card.cancelled{opacity:.5;border-left:4px solid var(--bad);}
   .iv-card.today{border:2px solid var(--accent);animation:ivPulse 2s ease-in-out infinite;}
@@ -158,9 +159,24 @@
   .iv-actions .mini{flex:1;min-width:0;padding:9px 4px;font-size:12px;}
   .iv-badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;flex:0 0 auto;}
   .iv-badge.upcoming{background:#eaf5fd;color:var(--accent);}
+  .iv-badge.overdue{background:#fff3e0;color:var(--warn);}
   .iv-badge.done{background:#e6f7ee;color:var(--good);}
   .iv-badge.cancelled{background:#fdeaea;color:var(--bad);}
   .iv-badge.today{background:var(--accent);color:#fff;}
+  /* 生病记录（v2026-12-16a） */
+  .sick-list{display:flex;flex-direction:column;gap:11px;}
+  .sick-card{background:var(--card);border-radius:16px;padding:14px;box-shadow:var(--shadow);border-left:4px solid var(--warn);}
+  .sick-card.recovered{border-left-color:var(--good);}
+  .sick-top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .sick-name{font-size:15px;font-weight:800;color:var(--ink);}
+  .sick-lv{font-size:11px;font-weight:700;padding:3px 11px;border-radius:999px;flex:0 0 auto;}
+  .sick-lv.lv-轻{background:#e6f7ee;color:var(--good);}
+  .sick-lv.lv-中{background:#fff3e0;color:var(--warn);}
+  .sick-lv.lv-重{background:#fdeaea;color:var(--bad);}
+  .sick-range{font-size:12px;color:var(--muted);margin-top:6px;}
+  .sick-range b{color:var(--warn);}
+  .sick-line{font-size:12px;color:var(--ink);margin-top:6px;}
+  .sick-note{font-size:12px;color:var(--ink);background:#f3f9fe;border-radius:10px;padding:8px 10px;margin-top:8px;line-height:1.5;}
   .books{display:flex;flex-direction:column;gap:8px;margin:10px 0;}
   .bname-link{display:block;font-size:14px;font-weight:700;color:var(--accent);text-decoration:none;padding:11px 13px;background:var(--bg);border-radius:11px;border:1px solid var(--line);}
   .bname-link:active{transform:scale(.98);}
@@ -655,6 +671,7 @@
           <option value="mana-dinner">体重管理 · 晚餐正经饭与放纵餐</option>
           <option value="ielts">雅思英语 · 每日打卡</option>
           <option value="ai">AI 知识 · 术语掌握</option>
+          <option value="sick">生病记录 · 症状/程度/用药/周期</option>
           <option value="reading">每日阅读 · 书籍进度</option>
         </select>
       </div>
@@ -754,6 +771,7 @@ function defaultState(){
     customExercises:[],
     notes:[], qa:[], qaProg:{}, qaDaily:{}, notesSeed:false,
     interviews:[],
+    sickRecords:[],
     outputs:[], outTags:[],
     settings:{ gistToken:'', gistId:'', autoEncrypt:true, encPass:'', goal:{weight:null, bodyFat:null, ielts:null}, ieltsExamDate:'', readGoal:5, reminderEnabled:true, reminderHour:21, bmrFormula:'mifflin', actFactor:1.40, nightMenu:[], nightMenuTs:0, freeMealWeek:'', freeMealUsed:false, freeMealDate:'' }
   };
@@ -1001,6 +1019,7 @@ function load(){
     s.customExercises = Array.isArray(s.customExercises)? s.customExercises : [];
     s.notes = Array.isArray(s.notes)? s.notes : [];
     s.interviews = Array.isArray(s.interviews)? s.interviews : [];
+    s.sickRecords = Array.isArray(s.sickRecords)? s.sickRecords : [];
     s.qa = Array.isArray(s.qa)? s.qa : [];
     s.qaProg = s.qaProg||{};
     s.qaDaily = s.qaDaily||{};
@@ -1261,7 +1280,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-04c';
+const APP_VERSION = '2026-12-16a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2303,7 +2322,7 @@ function render(){
   try{ __wbRenderInner(); }
   catch(e){ console.error('[render] 渲染失败', e); __wbModuleFail(e); }
 }
-function __wbRenderInner(){ renderSidebar(); if(currentView==='home') renderHome(); else if(currentView==='__monthly') renderMonthly(); else if(currentView==='__notes') renderNotes(); else if(currentView==='__outputs') renderOutputs(); else if(currentView==='interview') renderInterview(); else renderModule(currentView); }
+function __wbRenderInner(){ renderSidebar(); if(currentView==='home') renderHome(); else if(currentView==='__monthly') renderMonthly(); else if(currentView==='__notes') renderNotes(); else if(currentView==='__outputs') renderOutputs(); else if(currentView==='interview') renderInterview(); else if(currentView==='sick') renderSick(); else renderModule(currentView); }
 function __wbModuleFail(e){
   try{
     var m=document.getElementById('main'); if(!m) return;
@@ -2319,6 +2338,7 @@ function renderSidebar(){
   const items = [{view:'home', emi:'🏠', label:'总览'}]
     .concat(ACTIVE_MODULES.map(m=>({view:m.key, emi:m.emoji, label:m.name})))
     .concat([{view:'interview', emi:'💼', label:'求职面试'}])
+    .concat([{view:'sick', emi:'🤒', label:'生病记录'}])
     .concat([{view:'__outputs', emi:'💡', label:'我的产出'},{view:'__notes', emi:'📒', label:'笔记问答'},{view:'__monthly', emi:'📊', label:'每月统计'},{view:'__sync', emi:'☁️', label:'同步', dot:true},{view:'__settings', emi:'⚙️', label:'设置'}]);
   const sb = document.getElementById('sidebar');
   sb.innerHTML = '<div class="sb-collapse-btn" onclick="toggleSidebar()" title="收起侧边栏">⏴ 收起</div>' + items.map(it=>{
@@ -4125,8 +4145,20 @@ function ivSorted(){ return (state.interviews||[]).slice().sort((a,b)=>{ const d
 function ivUpcoming(){ const t=today(); return ivSorted().filter(iv=>iv.status!=='cancelled' && iv.status!=='done' && (iv.date||'')>=t); }
 function ivToday(){ const t=today(); return ivSorted().filter(iv=>iv.status!=='cancelled' && (iv.date||'')===t); }
 function ivPast(){ const t=today(); return ivSorted().filter(iv=>iv.status==='done' || iv.status==='cancelled' || (iv.date||'')<t).reverse(); }
-function ivStatusBadge(iv){ const t=today(); if(iv.status==='cancelled') return '<span class="iv-badge cancelled">已取消</span>'; if(iv.status==='done') return '<span class="iv-badge done">已完成</span>'; if((iv.date||'')===t) return '<span class="iv-badge today">今日面试</span>'; return '<span class="iv-badge upcoming">待面试</span>'; }
-function ivCardClass(iv){ const t=today(); let cls='iv-card'; if(iv.status==='cancelled') cls+=' cancelled'; else if(iv.status==='done') cls+=' done'; else if((iv.date||'')===t) cls+=' today'; else cls+=' upcoming'; return cls; }
+// v2026-12-16a：统一状态口径——过期未处理（date<今天 且非终态）单列为 overdue，
+// 避免徽章仍显示「待面试」却拿不到「标记完成」按钮（状态判定此前散在 badge/class/card 三处分叉）。
+function ivState(iv, td){
+  const t = td || today();
+  if(!iv) return 'upcoming';
+  if(iv.status==='cancelled') return 'cancelled';
+  if(iv.status==='done') return 'done';
+  const d = iv.date||'';
+  if(d && d < t) return 'overdue';
+  if(d === t) return 'today';
+  return 'upcoming';
+}
+function ivStatusBadge(iv){ const st=ivState(iv); if(st==='cancelled') return '<span class="iv-badge cancelled">已取消</span>'; if(st==='done') return '<span class="iv-badge done">已完成</span>'; if(st==='overdue') return '<span class="iv-badge overdue">已过期 · 待确认</span>'; if(st==='today') return '<span class="iv-badge today">今日面试</span>'; return '<span class="iv-badge upcoming">待面试</span>'; }
+function ivCardClass(iv){ let cls='iv-card'; const st=ivState(iv); if(st==='cancelled') cls+=' cancelled'; else if(st==='done') cls+=' done'; else if(st==='overdue') cls+=' overdue'; else if(st==='today') cls+=' today'; else cls+=' upcoming'; return cls; }
 
 function interviewHomeCardHtml(){
   const ups=ivUpcoming();
@@ -4182,12 +4214,20 @@ function interviewCardHtml(iv,td){
   if(iv.location) meta.push(`<span>📍 ${escapeHtml(iv.location)}</span>`);
   if(iv.contact) meta.push(`<span>👤 ${escapeHtml(iv.contact)}</span>`);
   const noteHtml = iv.note ? `<div class="iv-note">${escapeHtml(iv.note)}</div>` : '';
-  const isUpcoming = iv.status!=='cancelled' && iv.status!=='done' && (iv.date||'')>=td;
-  const actionBtns = isUpcoming
+  const st = ivState(iv, td);
+  const isPending = st==='upcoming' || st==='today';   // 未过期：编辑 / 标记完成 / 取消（原样）
+  const isOverdue = st==='overdue';                    // 过期未处理：编辑 / 标记完成 / 删除（3 按钮，去掉取消）
+  const actionBtns = isPending
     ? `<div class="iv-actions">
         <button class="mini accent" onclick="openInterviewEditor('${iv.id}')">编辑</button>
         <button class="mini line" onclick="ivMarkDone('${iv.id}')">标记完成</button>
         <button class="mini line" onclick="ivCancel('${iv.id}')">取消</button>
+      </div>`
+    : isOverdue
+    ? `<div class="iv-actions">
+        <button class="mini line" onclick="openInterviewEditor('${iv.id}')">编辑</button>
+        <button class="mini line" onclick="ivMarkDone('${iv.id}')">标记完成</button>
+        <button class="mini line" onclick="ivDelete('${iv.id}')">删除</button>
       </div>`
     : `<div class="iv-actions">
         <button class="mini line" onclick="openInterviewEditor('${iv.id}')">编辑</button>
@@ -4286,6 +4326,116 @@ function ivDelete(id){
   if(!confirm('确定删除这条面试记录？')) return;
   state.interviews=(state.interviews||[]).filter(x=>x.id!==id);
   save(); renderInterview(); toast('已删除');
+}
+
+/* ---- 生病记录（v2026-12-16a）----
+   独立事件型页面，不进 MODULES（不参与每日待办/提醒/打卡率）。
+   数据存 state.sickRecords[]，跨端按 id 并集 + ts last-write-wins 合并（见 mergeState）。 */
+const SICK_LEVELS=['轻','中','重'];
+const SICK_NAME_MAX=30, SICK_MEDS_MAX=60, SICK_NOTE_MAX=100;
+function sickId(){ return 'sk'+Date.now()+Math.random().toString(36).slice(2,7); }
+function sickSorted(){ return (state.sickRecords||[]).slice().sort((a,b)=>((b.ds||'').localeCompare(a.ds||''))||((b.ts||0)-(a.ts||0))); }
+// 持续天数（含首尾）；结束日空=进行中，返回 0 由渲染层显示「进行中」
+function sickDays(r){
+  if(!r||!r.ds||!r.end) return 0;
+  const a=new Date(r.ds+'T00:00:00'), b=new Date(r.end+'T00:00:00');
+  if(isNaN(a.getTime())||isNaN(b.getTime())||b<a) return 0;
+  return Math.round((b-a)/86400000)+1;
+}
+function sickStats(){
+  const all=state.sickRecords||[], td=today(), ym=currentMonthKey();
+  const done=all.filter(r=>r.end);
+  const days=done.map(r=>sickDays(r)).filter(n=>n>0);
+  return {
+    total:all.length,
+    month:all.filter(r=>(r.ds||'').slice(0,7)===ym).length,
+    ongoing:all.filter(r=>!r.end).length,
+    avgDays:days.length? (Math.round((days.reduce((s,n)=>s+n,0)/days.length)*10)/10) : 0
+  };
+}
+function sickLevelBadge(level){
+  const lv=SICK_LEVELS.indexOf(level)>=0?level:'轻';
+  return '<span class="sick-lv lv-'+lv+'">'+lv+'</span>';
+}
+function sickCardHtml(r){
+  const range = r.end ? (r.ds+' ～ '+r.end+'（'+sickDays(r)+'天）') : (r.ds+' 起 · <b>进行中</b>');
+  const meds = r.meds ? '<div class="sick-line">💊 '+escapeHtml(r.meds)+'</div>' : '';
+  const note = r.note ? '<div class="sick-note">'+escapeHtml(r.note)+'</div>' : '';
+  return '<div class="sick-card'+(r.end?' recovered':' ongoing')+'">'
+    +'<div class="sick-top"><div class="sick-name">🤒 '+escapeHtml(r.name||'未填写症状')+'</div>'+sickLevelBadge(r.level)+'</div>'
+    +'<div class="sick-range">'+range+'</div>'+meds+note
+    +'<div class="iv-actions">'
+      +'<button class="mini line" onclick="openSickEditor(\''+r.id+'\')">编辑</button>'
+      +'<button class="mini line" onclick="deleteSick(\''+r.id+'\')">删除</button>'
+    +'</div></div>';
+}
+function renderSick(){
+  const st=sickStats();
+  const list=sickSorted();
+  const statHtml='<div class="dcard"><div class="stats">'
+    +'<div class="stat"><b>'+st.total+'</b><span>累计次数</span></div>'
+    +'<div class="stat"><b>'+st.month+'</b><span>本月</span></div>'
+    +'<div class="stat"><b>'+st.ongoing+'</b><span>未痊愈</span></div>'
+    +'<div class="stat"><b>'+(st.avgDays||'—')+'</b><span>平均持续(天)</span></div>'
+    +'</div></div>';
+  const body = list.length
+    ? list.map(sickCardHtml).join('')
+    : '<div class="empty">🌿 暂无生病记录 —— 希望这一页一直空着</div>';
+  document.getElementById('main').innerHTML = ''
+    +'<div class="mhead"><button class="back" onclick="setView(\'home\')">‹ 总览</button><h2>🤒 生病记录</h2></div>'
+    +statHtml
+    +'<button class="btn primary w100" onclick="openSickEditor()" style="margin-bottom:14px">➕ 记一笔生病</button>'
+    +'<div class="sick-list">'+body+'</div>'
+    +'<p class="hint">数据随云同步备份，支持多端合并。好好照顾自己 🌿</p>';
+}
+function openSickEditor(id){
+  const r = id ? (state.sickRecords||[]).find(x=>x.id===id) : null;
+  const isNew = !r;
+  const d = r || {ds:today(), name:'', level:'轻', meds:'', end:'', note:''};
+  document.getElementById('sheet').innerHTML = ''
+    +'<h3>'+(isNew?'➕ 记一笔生病':'✏️ 编辑生病记录')+'</h3>'
+    +'<div class="desc">记录症状、用药与恢复情况，方便回看健康趋势</div>'
+    +'<label>生病日期 *</label><input id="sickDs" type="date" value="'+escapeAttr(d.ds||'')+'" />'
+    +'<label>症状 / 病名 *</label><input id="sickName" maxlength="'+SICK_NAME_MAX+'" placeholder="如：感冒 / 发烧 / 肠胃炎" value="'+escapeAttr(d.name||'')+'" />'
+    +'<label>程度</label><select id="sickLevel">'+SICK_LEVELS.map(x=>'<option value="'+x+'"'+(x===(d.level||'轻')?' selected':'')+'>'+x+'</option>').join('')+'</select>'
+    +'<label>用药 / 处理</label><input id="sickMeds" maxlength="'+SICK_MEDS_MAX+'" placeholder="如：布洛芬、休息" value="'+escapeAttr(d.meds||'')+'" />'
+    +'<label>痊愈日期（未填＝进行中）</label><input id="sickEnd" type="date" value="'+escapeAttr(d.end||'')+'" />'
+    +'<label>备注</label><textarea id="sickNote" rows="3" maxlength="'+SICK_NOTE_MAX+'" placeholder="身体感受 / 诱因等">'+escapeHtml(d.note||'')+'</textarea>'
+    +'<div class="row">'
+      +'<button class="btn ghost" onclick="closeSheet()">取消</button>'
+      +'<button class="btn primary" onclick="saveSick('+(id?"'"+id+"'":'null')+')">保存</button>'
+    +'</div>';
+  document.getElementById('sheetMask').classList.add('show');
+}
+function saveSick(id){
+  const ds=document.getElementById('sickDs').value.trim();
+  const name=document.getElementById('sickName').value.trim().slice(0,SICK_NAME_MAX);
+  const meds=document.getElementById('sickMeds').value.trim().slice(0,SICK_MEDS_MAX);
+  const end=document.getElementById('sickEnd').value.trim();
+  const note=document.getElementById('sickNote').value.trim().slice(0,SICK_NOTE_MAX);
+  const levelEl=document.getElementById('sickLevel');
+  const level=SICK_LEVELS.indexOf(levelEl?levelEl.value:'')>=0?levelEl.value:'轻';
+  const td=today();
+  if(!ds){ toast('请选择生病日期'); return; }
+  if(ds>td){ toast('日期不能晚于今天'); return; }
+  if(!name){ toast('请填写症状 / 病名'); return; }
+  if(end && end<ds){ toast('痊愈日不能早于生病日期'); return; }
+  if(end && end>td){ toast('痊愈日不能晚于今天'); return; }
+  if(!Array.isArray(state.sickRecords)) state.sickRecords=[];
+  if(id){
+    const idx=state.sickRecords.findIndex(x=>x.id===id);
+    if(idx>=0){ state.sickRecords[idx]={id:id, ds:ds, name:name, level:level, meds:meds, end:end, note:note, ts:Date.now()}; }
+  }else{
+    state.sickRecords.push({id:sickId(), ds:ds, name:name, level:level, meds:meds, end:end, note:note, ts:Date.now()});
+  }
+  save(); closeSheet(); renderSick(); toast('已记下，好好休息 🌿');
+}
+function deleteSick(id){
+  const r=(state.sickRecords||[]).find(x=>x.id===id);
+  if(!r) return;
+  if(!confirm('确定删除「'+escapeHtml(r.name||'这条')+'」的记录？')) return;
+  state.sickRecords=(state.sickRecords||[]).filter(x=>x.id!==id);
+  save(); renderSick(); toast('已删除');
 }
 
 /* ---- 体重管理（合并运动+体重+饮食） ---- */
@@ -6110,6 +6260,12 @@ function mergeState(remote){
     ri.forEach(iv=>{ if(!iv||!iv.id) return; const ex=map[iv.id]; if(!ex) map[iv.id]=Object.assign({},iv); else if((iv.ts||0)>(ex.ts||0)) map[iv.id]=Object.assign({},iv); });
     state.interviews=Object.values(map).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   }
+  // 生病记录：按 id 并集，冲突时 ts 更新者优先（v2026-12-16a）
+  { const li=state.sickRecords||[], ri=remote.sickRecords||[]; const map={};
+    li.forEach(r=>{ if(r&&r.id) map[r.id]=Object.assign({},r); });
+    ri.forEach(r=>{ if(!r||!r.id) return; const ex=map[r.id]; if(!ex) map[r.id]=Object.assign({},r); else if((r.ts||0)>(ex.ts||0)) map[r.id]=Object.assign({},r); });
+    state.sickRecords=Object.values(map).sort((a,b)=>(b.ds||'').localeCompare(a.ds||''));
+  }
   // 产出池：按 id 并集，冲突时 ts 更新者优先（漏了这段，多端写的产出会互相丢失）
   { const li=state.outputs||[], ri=remote.outputs||[]; const map={};
     li.forEach(o=>{ if(o&&o.id) map[o.id]=Object.assign({},o); });
@@ -6152,7 +6308,7 @@ function mergeState(remote){
     'aiMastered','aiMasteredTs','aiMasteredDel','aiStudy','aiStudyTs','aiExt','aiPass1','aiReviewCycle',
     'aiRoundStudy','aiQueueTs','aiRoundBaselineV2',
     'aiDaily','aiDailyQuiz','aiDailyQuizDone','aiReviewRound','aiReviewRoundStartTs','ieltsListened',
-    'settings','customFoods','customExercises','notes','qa','modules','interviews','outputs','outTags',
+    'settings','customFoods','customExercises','notes','qa','modules','interviews','sickRecords','outputs','outTags',
     'readDaily','readPages']);
   // 未登记字段：默认深合并 + 一次汇总告警，将来新增字段不会再静默丢失
   const _unregistered=Object.keys(remote||{}).filter(k=>!MERGE_EXPLICIT.has(k));
@@ -6582,6 +6738,13 @@ function exportModuleCSV(mod){
       state.readingFinished.forEach(b => rows.push([b.title || b.name || '', b.finishedDate || '']));
     }
     showCSVModal('reading-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
+  } else if(mod === 'sick'){
+    rows.push(['生病日期','症状','程度','用药','痊愈日期','持续天数','状态','备注']);
+    sickSorted().forEach(r=>{
+      rows.push([r.ds||'', r.name||'', r.level||'', r.meds||'', r.end||'',
+        r.end?(sickDays(r)||''):'', r.end?'已痊愈':'进行中', (r.note||'').replace(/\n/g,' ')]);
+    });
+    showCSVModal('sick-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else {
     toast('未知模块');
   }

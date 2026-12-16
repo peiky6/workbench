@@ -125,6 +125,16 @@ const required = [
   ['ivDelete', '面试删除'],
   ['interviewHomeCardHtml', '首页面试卡片'],
   ['state.interviews', '面试数据字段'],
+  ['function ivState', '面试状态统一判定（过期口径修复 v2026-12-16a）'],
+  ['已过期 · 待确认', '过期面试徽章文案'],
+  ['function renderSick', '生病记录渲染函数'],
+  ['function openSickEditor', '生病记录编辑器'],
+  ['function saveSick', '生病记录保存'],
+  ['function deleteSick', '生病记录删除'],
+  ['function sickStats', '生病记录统计'],
+  ['sickRecords', '生病记录数据字段'],
+  ['🤒 生病记录', '生病记录侧边栏入口'],
+  ["showCSVModal('sick-' + td + '.csv'", '生病记录 CSV 导出分支'],
   ['histOpen', 'IndexedDB 历史快照打开'],
   ['histTakeSnapshotIfToday', '每日自动快照'],
   ['histListSnapshots', '快照列表'],
@@ -387,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 123;
+  const MIN_SW = 127;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1424,8 +1434,99 @@ if(htmlJs){
   globalThis.__TR=R;
 })(); }catch(e){ globalThis.__TRERR=e.name+': '+e.message; }
 `;
+  // ===== 面试过期口径修复行为级（v2026-12-16a）=====
+  const interviewScript = `
+;globalThis.__IVERR=null;
+;try{ (function(){
+  const I={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript, ctx, {filename:'index.html', timeout:15000});
+    const td='2026-12-16';
+    I.stale     = ivState({status:'upcoming',date:'2026-12-15'}, td); // 过期未处理 → overdue
+    I.today     = ivState({status:'upcoming',date:td}, td);           // 今天 → today
+    I.future    = ivState({status:'upcoming',date:'2026-12-20'}, td); // 未来 → upcoming
+    I.done      = ivState({status:'done',date:'2026-12-15'}, td);     // 终态优先 → done
+    I.cancelled = ivState({status:'cancelled',date:'2026-12-20'}, td);// 终态优先 → cancelled
+    I.noDate    = ivState({status:'upcoming',date:''}, td);           // 空日期 → upcoming
+    // 徽章文案三态
+    I.badgeOverdue=ivStatusBadge({status:'upcoming',date:'2026-12-15'});
+    I.badgeToday=ivStatusBadge({status:'upcoming',date:td});
+    I.badgeFuture=ivStatusBadge({status:'upcoming',date:'2026-12-20'});
+    // 卡片渲染：过期卡含“标记完成”按钮、含 overdue 类、不含“取消”按钮；未来卡含“取消”
+    const staleIv={id:'ivX',status:'upcoming',date:'2026-12-15',company:'字节',name:'x'};
+    const futureIv={id:'ivY',status:'upcoming',date:'2026-12-20',company:'腾讯'};
+    I.cardStale   = interviewCardHtml(staleIv, td);
+    I.cardFuture  = interviewCardHtml(futureIv, td);
+    I.className   = ivCardClass(staleIv);
+    // 过期记录点标记完成 → status 落 done
+    state=defaultState();
+    state.interviews=[{id:'ivZ',status:'upcoming',date:'2026-12-10',company:'A',ts:1}];
+    ivMarkDone('ivZ');
+    I.marked=state.interviews[0].status==='done' && state.interviews[0].ts>1;
+  }catch(e){ I.err=e.name+': '+e.message; }
+  globalThis.__IV=I;
+})(); }catch(e){ globalThis.__IVERR=e.name+': '+e.message; }
+`;
+  // ===== 生病记录模块行为级（v2026-12-16a）=====
+  const sickScript = `
+;globalThis.__SKERR=null;
+;try{ (function(){
+  const K={};
+  try{
+    state=defaultState();
+    K.defaultEmpty=Array.isArray(state.sickRecords)&&state.sickRecords.length===0;
+    K.levels=SICK_LEVELS.join(',');
+    // 持续天数（含首尾）
+    K.days=sickDays({ds:'2026-12-10',end:'2026-12-13'});         // 4
+    K.daysOne=sickDays({ds:'2026-12-10',end:'2026-12-10'});      // 1
+    K.daysOngoing=sickDays({ds:'2026-12-10',end:''});            // 0（进行中）
+    K.daysBad=sickDays({ds:'2026-12-13',end:'2026-12-10'});      // 0（倒置防呆）
+    // 统计：总量/本月/未痊愈/平均天数
+    const ym=currentMonthKey(), td=today();
+    state.sickRecords=[
+      {id:'a',ds:td,name:'感冒',level:'中',end:'',ts:3},
+      {id:'b',ds:td,name:'发烧',level:'重',meds:'布洛芬',end:td,ts:2},
+      {id:'c',ds:'2020-01-01',name:'旧病',level:'轻',end:'2020-01-02',ts:1}
+    ];
+    K.stats=sickStats();
+    K.sorted=sickSorted().map(r=>r.id).join(','); // 同日按 ts 倒序 → a,b,c
+    // 渲染含关键文案与转义
+    K.emptyRender=(function(){ state.sickRecords=[]; var el=document.createElement('div'); var og=document.getElementById; document.getElementById=function(id){return id==='main'?el:og(id);}; renderSick(); document.getElementById=og; return el.innerHTML.indexOf('希望这一页一直空着')>=0; })();
+    K.xss=(function(){ var el=document.createElement('div'); var h=sickCardHtml({id:'x',ds:td,name:'<img src=x onerror=1>',level:'轻',end:td,note:'<b>x</b>'}); return h.indexOf('&lt;img')>=0 && h.indexOf('<img src=x')<0 && h.indexOf('&lt;b&gt;')>=0; })();
+    // mergeState：按 id 并集 + ts LWW
+    state=defaultState();
+    state.sickRecords=[{id:'m1',ds:'2026-12-01',name:'本地',level:'轻',end:'',ts:100}];
+    mergeState({ sickRecords:[
+      {id:'m1',ds:'2026-12-01',name:'远端新',level:'中',end:'',ts:200},
+      {id:'m2',ds:'2026-12-02',name:'远端独有',level:'轻',end:'',ts:50}
+    ]});
+    K.mergeIds=state.sickRecords.map(r=>r.id).sort().join(',');
+    K.mergeWinner=(state.sickRecords.find(r=>r.id==='m1')||{}).name;
+    // saveSick：通过 mock 输入框写入 + 日期校验
+    state=defaultState();
+    var vals={sickDs:td,sickName:'感冒',sickLevel:'中',sickMeds:'',sickEnd:'',sickNote:''};
+    var og2=document.getElementById;
+    document.getElementById=function(id){ if(id in vals) return {value:vals[id]}; return og2(id); };
+    var origToast=globalThis.toast; globalThis.toast=function(){};
+    var origClose=globalThis.closeSheet; globalThis.closeSheet=function(){};
+    var origRender=globalThis.renderSick; globalThis.renderSick=function(){};
+    saveSick(null);
+    K.saved=state.sickRecords.length===1 && state.sickRecords[0].name==='感冒' && !!state.sickRecords[0].id;
+    // 未来日期拒绝
+    vals.sickDs='2999-01-01';
+    saveSick(null);
+    K.rejectFuture=state.sickRecords.length===1;
+    // 痊愈日早于生病日拒绝
+    vals.sickDs=td; vals.sickEnd='2000-01-01';
+    saveSick(null);
+    K.rejectBadEnd=state.sickRecords.length===1;
+    globalThis.toast=origToast; globalThis.closeSheet=origClose; globalThis.renderSick=origRender;
+    document.getElementById=og2;
+  }catch(e){ K.err=e.name+': '+e.message; }
+  globalThis.__SK=K;
+})(); }catch(e){ globalThis.__SKERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -1982,6 +2083,45 @@ if(htmlJs){
       else bad('T25 误把组合动作补进运动库');
     }
   }
+
+  // ===== 面试过期口径修复判定（v2026-12-16a）=====
+  if(ctx.__IVERR) bad('面试过期口径校验脚本异常', ctx.__IVERR);
+  const IV=ctx.__IV||{};
+  if(IV.err) bad('面试过期口径内部执行异常', IV.err);
+  else{
+    if(IV.stale==='overdue') ok('T27 ivState：过期未处理 → overdue'); else bad('T27 过期状态判定错误', IV.stale);
+    if(IV.today==='today') ok('T27 ivState：当天 → today'); else bad('T27 当天状态判定错误', IV.today);
+    if(IV.future==='upcoming') ok('T27 ivState：未来 → upcoming'); else bad('T27 未来状态判定错误', IV.future);
+    if(IV.done==='done'&&IV.cancelled==='cancelled') ok('T27 ivState：终态优先于日期（done/cancelled 不被日期改写）'); else bad('T27 终态优先失效', IV.done+'/'+IV.cancelled);
+    if(IV.noDate==='upcoming') ok('T27 ivState：空日期按 upcoming，不误判过期'); else bad('T27 空日期判定错误', IV.noDate);
+    if(IV.badgeOverdue&&IV.badgeOverdue.indexOf('已过期 · 待确认')>=0) ok('T27 过期徽章显示「已过期 · 待确认」（不再误显示待面试）'); else bad('T27 过期徽章文案错误', IV.badgeOverdue);
+    if(IV.badgeToday&&IV.badgeToday.indexOf('今日面试')>=0) ok('T27 今日徽章文案不回归'); else bad('T27 今日徽章错误', IV.badgeToday);
+    if(IV.badgeFuture&&IV.badgeFuture.indexOf('待面试')>=0&&IV.badgeFuture.indexOf('已过期')<0) ok('T27 未来徽章仍为待面试（不回归）'); else bad('T27 未来徽章错误', IV.badgeFuture);
+    if(IV.cardStale&&IV.cardStale.indexOf('ivMarkDone(')>=0) ok('T27 过期卡片含「标记完成」按钮（按钮恢复）'); else bad('T27 过期卡片缺标记完成按钮');
+    if(IV.cardStale&&IV.cardStale.indexOf('ivCancel(')<0&&IV.cardStale.indexOf('ivDelete(')>=0) ok('T27 过期卡片保持 3 按钮：编辑/标记完成/删除（去掉取消）'); else bad('T27 过期卡片按钮组合不符（应为编辑/标记完成/删除）');
+    if(IV.cardStale&&IV.cardStale.indexOf('已过期 · 待确认')>=0) ok('T27 过期卡片徽章与状态一致'); else bad('T27 过期卡片徽章不一致');
+    if(IV.className&&IV.className.indexOf('overdue')>=0&&IV.className.indexOf('upcoming')<0) ok('T27 过期卡片 class 用 overdue（不再 upcoming）'); else bad('T27 过期卡片 class 错误', IV.className);
+    if(IV.cardFuture&&IV.cardFuture.indexOf('ivCancel(')>=0&&IV.cardFuture.indexOf('ivMarkDone(')>=0) ok('T27 未来卡片按钮不回归（编辑/标记完成/取消）'); else bad('T27 未来卡片按钮回归');
+    if(IV.marked) ok('T27 过期记录点标记完成后 status=done 且 ts 刷新'); else bad('T27 标记完成落库异常');
+  }
+
+  // ===== 生病记录模块判定（v2026-12-16a）=====
+  if(ctx.__SKERR) bad('生病记录模块校验脚本异常', ctx.__SKERR);
+  const K=ctx.__SK||{};
+  if(K.err) bad('生病记录模块内部执行异常', K.err);
+  else{
+    if(K.defaultEmpty) ok('T28 生病记录：默认态 sickRecords 为空数组'); else bad('T28 默认态 sickRecords 异常');
+    if(K.levels==='轻,中,重') ok('T28 程度三档：轻/中/重'); else bad('T28 程度档位错误', K.levels);
+    if(K.days===4&&K.daysOne===1) ok('T28 持续天数含首尾（12-10~12-13=4天，单日=1天）'); else bad('T28 持续天数计算错误', K.days+'/'+K.daysOne);
+    if(K.daysOngoing===0&&K.daysBad===0) ok('T28 进行中/日期倒置均按 0 防呆'); else bad('T28 持续天数防呆失效', K.daysOngoing+'/'+K.daysBad);
+    if(K.stats&&K.stats.total===3&&K.stats.month===2&&K.stats.ongoing===1&&K.stats.avgDays===1.5) ok('T28 sickStats：总量3/本月2/未痊愈1/平均1.5天'); else bad('T28 sickStats 统计错误', JSON.stringify(K.stats));
+    if(K.sorted==='a,b,c') ok('T28 排序按日期倒序、同日 ts 大者优先'); else bad('T28 排序错误', K.sorted);
+    if(K.emptyRender) ok('T28 空态文案「希望这一页一直空着」'); else bad('T28 空态文案缺失');
+    if(K.xss) ok('T28 症状/备注 XSS 转义（img/b 标签不执行）'); else bad('T28 XSS 转义失效');
+    if(K.mergeIds==='m1,m2'&&K.mergeWinner==='远端新') ok('T28 跨端合并：按 id 并集 + ts LWW（新 ts 覆盖旧）'); else bad('T28 合并口径错误', K.mergeIds+'/'+K.mergeWinner);
+    if(K.saved) ok('T28 saveSick：新增写入 name/id/ts 成功'); else bad('T28 saveSick 新增异常');
+    if(K.rejectFuture&&K.rejectBadEnd) ok('T28 saveSick 拒绝未来日期与痊愈日早于生病日'); else bad('T28 日期校验失效', K.rejectFuture+'/'+K.rejectBadEnd);
+  }
 })();
 
 // ===== P1：CSP / 公共代理 / 错误边界 / bump 清单 =====
@@ -2173,11 +2313,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-04c\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-16a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v126') ok('P4 SW 缓存名已随部署递增：v126');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v127') ok('P4 SW 缓存名已随部署递增：v127');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
