@@ -1280,7 +1280,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-16a';
+const APP_VERSION = '2026-12-23a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -3205,7 +3205,8 @@ function closeIeltsDay(){ document.getElementById('ieltsDayModal').classList.rem
 /* ---- 雅思补打卡（v2026-12-04）：单日精确补 + 区间批量补 ----
    复用训练/晚餐同款 sheet 弹层；只补历史（≤昨天），拒绝今天与未来；
    补菜单时按 IELTS_MENU[].tag 同步写 parts（只置 done=true，不覆盖 note/sub）；
-   只补完全空白日，已有记录（哪怕没做完）一律跳过不覆盖。 */
+   口径与周视图一致：picks 全 done = 已完成（不可补、不覆盖）；
+   选了但未打勾 = 可补勾已选项；空白日 = 按保底项补 1 项。 */
 const IELTS_TAG_PART={'听':'listening','说':'speaking','读':'reading','写':'writing'};
 function ieltsMenuEnsureOn(ds){ const m=rec('ielts'); m[ds]=m[ds]||{}; if(!m[ds].menu) m[ds].menu={picks:[],done:{},notes:{}}; return m[ds].menu; }
 function ieltsPartsSyncOn(ds,id){
@@ -3227,11 +3228,11 @@ function openIeltsMakeup(){
     <div class="mrow"><span>单日日期</span><input type="date" id="imDate" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
     <div style="margin:6px 0">${grid}</div>
     <div class="inline"><input id="imNote" type="text" maxlength="100" placeholder="笔记 / 产出物（选填，≤100 字）" style="flex:1" /></div>
-    <p class="hint">最多选 2 项；输出型任务留产出物才计入本周输出。已有打卡的日子不会被覆盖。</p>
+    <p class="hint">最多选 2 项；输出型任务留产出物才计入本周输出。已完成的日子不会被覆盖，选了但没打勾的日子可补勾。</p>
     <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doIeltsMakeup()">确认补打卡这一天</button></div>
     <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
       <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1b6ca8;list-style:none">📆 区间批量补（点开）</summary>
-      <p class="hint" style="margin:8px 0 4px">只补完全没有记录的日子；已有打卡（哪怕没做完）不改动。按所选保底项的 tag 同步四科；「单词」无 tag，不写四科。</p>
+      <p class="hint" style="margin:8px 0 4px">已完成的日子跳过；选了但没打勾的日子补勾已选项（不追加保底项），空白日按所选保底项补 1 项。按 tag 同步四科；「单词」无 tag，不写四科。</p>
       <div class="mrow"><span>起始日期</span><input type="date" id="imStart" value="${addDays(yd,-6)}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
       <div class="mrow"><span>结束日期</span><input type="date" id="imEnd" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
       <div class="mrow"><span>保底补卡项</span><select id="imFallback" style="width:180px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit">${opts}</select></div>
@@ -3257,11 +3258,14 @@ function doIeltsMakeup(){
   if(ds>=today()){ toast('只能补历史日期（≤ 昨天），今天请用正常菜单打卡'); return; }
   let picks=[]; try{ picks=JSON.parse(box.dataset.imPicks||'[]'); }catch(e){ picks=[]; }
   if(!picks.length){ toast('请至少选 1 个菜单项'); return; }
-  const r=rec('ielts')[ds];
-  if(r&&r.menu&&r.menu.picks&&r.menu.picks.length){ toast('该日已有打卡，请到当天内容页修改，不覆盖'); return; }
-  const menu=ieltsMenuEnsureOn(ds); const note=(document.getElementById('imNote').value||'').trim();
-  menu.picks=picks.slice(0,2);
-  picks.forEach(id=>{ menu.done[id]=true; if(note) menu.notes[id]=note; ieltsPartsSyncOn(ds,id); });
+  if(ieltsMenuWeekDone(ds)){ toast('该日已完成打卡，请到当天内容页修改，不覆盖'); return; }
+  const menu=ieltsMenuEnsureOn(ds); menu.notes=menu.notes||{};
+  const note=(document.getElementById('imNote').value||'').trim();
+  const merged=(menu.picks||[]).slice();
+  picks.forEach(id=>{ if(merged.indexOf(id)<0 && merged.length<2) merged.push(id); });
+  menu.picks=merged;
+  merged.forEach(id=>{ menu.done[id]=true; ieltsPartsSyncOn(ds,id); });
+  picks.forEach(id=>{ if(note) menu.notes[id]=note; });
   syncIeltsDone(ds); save(); closeSheet(); ieltsAfterMakeup();
   toast('✅ 已补 '+ds+' · 周视图 / 统计已更新');
 }
@@ -3273,20 +3277,26 @@ function doBatchIeltsMakeup(){
   if(isNaN(sd.getTime())||isNaN(ed.getTime())){ toast('日期格式有误'); return; }
   if(sd>ed){ toast('起始日期不能晚于结束日期'); return; }
   if(ev>=today()){ toast('批量补卡只到昨天，今天请用正常菜单打卡'); return; }
-  const recs=rec('ielts'); let n=0, skip=0; const d=new Date(sd.getTime());
+  let n=0, skip=0; const d=new Date(sd.getTime());
   while(d<=ed){
-    const ds=fmt(d); const r=recs[ds];
-    if(r&&r.menu&&r.menu.picks&&r.menu.picks.length) skip++;
+    const ds=fmt(d);
+    if(ieltsMenuWeekDone(ds)) skip++;
     else{
-      const menu=ieltsMenuEnsureOn(ds);
-      menu.picks=[fb]; menu.done[fb]=true; menu.notes[fb]='';
-      ieltsPartsSyncOn(ds,fb); syncIeltsDone(ds); n++;
+      const menu=ieltsMenuEnsureOn(ds); menu.notes=menu.notes||{};
+      const old=(menu.picks||[]).slice();
+      if(old.length){
+        old.forEach(id=>{ menu.done[id]=true; ieltsPartsSyncOn(ds,id); });
+      }else{
+        menu.picks=[fb]; menu.done[fb]=true; menu.notes[fb]='';
+        ieltsPartsSyncOn(ds,fb);
+      }
+      syncIeltsDone(ds); n++;
     }
     d.setDate(d.getDate()+1);
   }
-  if(!n){ toast('这些日子都已有打卡，无需补卡'); return; }
+  if(!n){ toast('这些日子都已完成打卡，无需补卡'); return; }
   save(); closeSheet(); ieltsAfterMakeup();
-  toast('✅ 已批量补卡 '+n+' 天'+(skip?' · 跳过 '+skip+' 天已有记录':''));
+  toast('✅ 已批量补卡 '+n+' 天'+(skip?' · 跳过 '+skip+' 天已完成':''));
 }
 function toggleListened(tag){
   const arr=state.ieltsListened;

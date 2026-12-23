@@ -1316,6 +1316,65 @@ if(htmlJs){
     D.imAfter={top:isDone('ielts',imFixDate), week:ieltsMenuWeekDone(imFixDate)};
     D.imFixedAgain=migrateIeltsDoneFlags(state);
     D.imMenuLen=IELTS_MENU.length; D.imCatLen=IELTS_MENU_CATS.length;
+    // v2026-12-23 T33：补卡口径与周视图统一（有 picks 未 done 可补 / 已完成拒绝）
+    state=defaultState();
+    const mkDate=addDays(td,-1);
+    const mkMenu=ieltsMenuEnsureOn(mkDate);
+    mkMenu.picks=[1,6]; mkMenu.done[1]=true; mkMenu.notes[1]='原有笔记';
+    syncIeltsDone(mkDate);
+    D.mkBefore={week:ieltsMenuWeekDone(mkDate), top:isDone('ielts',mkDate)};
+    const mkVals={imDate:mkDate, imNote:'补勾笔记', imStart:mkDate, imEnd:mkDate, imFallback:'10'};
+    const mkOg=document.getElementById;
+    document.getElementById=function(id){
+      if(id==='sheet') return {dataset:{imPicks:'[6]'}};
+      if(id in mkVals) return {value:mkVals[id]};
+      return mkOg(id);
+    };
+    const mkOToast=globalThis.toast, mkOClose=globalThis.closeSheet, mkOSave=globalThis.save;
+    const mkORM=globalThis.renderModule, mkOR=globalThis.render, mkORMth=globalThis.renderMonthly;
+    let mkToast='';
+    globalThis.toast=function(m){ mkToast=m; };
+    globalThis.closeSheet=function(){}; globalThis.save=function(){};
+    globalThis.renderModule=function(){}; globalThis.render=function(){}; globalThis.renderMonthly=function(){};
+    doIeltsMakeup();
+    const mkR=rec('ielts')[mkDate];
+    D.mkAfter={
+      week:ieltsMenuWeekDone(mkDate), top:isDone('ielts',mkDate),
+      picks:mkMenu.picks.slice(), done6:!!mkMenu.done[6],
+      note1:(mkMenu.notes||{})[1]||'', note6:(mkMenu.notes||{})[6]||'',
+      partsR:!!(mkR.parts&&mkR.parts.reading&&mkR.parts.reading.done), toast:mkToast
+    };
+    mkToast='';
+    doIeltsMakeup();
+    D.mkReject={toast:mkToast, note1:(mkMenu.notes||{})[1]||''};
+    // 批量：已完成日跳过 / 有 picks 未 done 补勾已选项 / 空白日补保底项
+    state=defaultState();
+    const bDone=addDays(td,-5), bHalf=addDays(td,-4), bBlank=addDays(td,-3);
+    rec('ielts')[bDone]={menu:{picks:[1],done:{1:true},notes:{1:'原笔记'}},done:true,ts:1};
+    rec('ielts')[bHalf]={menu:{picks:[6,3],done:{},notes:{6:'半途笔记'}},done:false,ts:1};
+    mkVals.imStart=bDone; mkVals.imEnd=bBlank; mkVals.imFallback='10';
+    document.getElementById=function(id){
+      if(id==='sheet') return {dataset:{imPicks:'[]'}};
+      if(id in mkVals) return {value:mkVals[id]};
+      return mkOg(id);
+    };
+    mkToast='';
+    doBatchIeltsMakeup();
+    const bHalfR=rec('ielts')[bHalf], bBlankR=rec('ielts')[bBlank];
+    D.mkBatch={
+      doneNote:(rec('ielts')[bDone].menu.notes||{})[1]||'',
+      halfPicks:(bHalfR.menu.picks||[]).slice(),
+      halfWeek:ieltsMenuWeekDone(bHalf), halfTop:isDone('ielts',bHalf),
+      halfNote:(bHalfR.menu.notes||{})[6]||'',
+      halfPartsR:!!(bHalfR.parts&&bHalfR.parts.reading&&bHalfR.parts.reading.done),
+      halfPartsS:!!(bHalfR.parts&&bHalfR.parts.speaking&&bHalfR.parts.speaking.done),
+      blankPicks:(bBlankR.menu.picks||[]).slice(),
+      blankWeek:ieltsMenuWeekDone(bBlank), blankTop:isDone('ielts',bBlank),
+      toast:mkToast
+    };
+    globalThis.toast=mkOToast; globalThis.closeSheet=mkOClose; globalThis.save=mkOSave;
+    globalThis.renderModule=mkORM; globalThis.render=mkOR; globalThis.renderMonthly=mkORMth;
+    document.getElementById=mkOg;
   }catch(e){ D.err=e.name+': '+e.message; }
   globalThis.__D=D;
 })(); }catch(e){ globalThis.__DERR=e.name+': '+e.message; }
@@ -1977,6 +2036,23 @@ if(htmlJs){
     else bad('T31 迁移修复失败', JSON.stringify({before:D.imBefore,fixed:D.imFixed,after:D.imAfter,again:D.imFixedAgain}));
     if(D.imMenuLen===10 && D.imCatLen===1) ok('T32 菜单精简为 10 项 / 1 类（简历+手册已删）');
     else bad('T32 菜单数量不符', JSON.stringify({menu:D.imMenuLen,cats:D.imCatLen}));
+    if(D.mkBefore && D.mkBefore.week===false && D.mkBefore.top===false && D.mkAfter
+       && D.mkAfter.week===true && D.mkAfter.top===true
+       && D.mkAfter.picks.join(',')==='1,6' && D.mkAfter.done6
+       && D.mkAfter.note1==='原有笔记' && D.mkAfter.note6==='补勾笔记'
+       && D.mkAfter.partsR) ok('T33 单日补卡：有 picks 未打勾可补，保留原笔记、合并去重≤2、同步 parts、周视图与顶部一致');
+    else bad('T33 单日补卡口径失败', JSON.stringify({before:D.mkBefore,after:D.mkAfter}));
+    if(D.mkReject && /已完成打卡/.test(D.mkReject.toast||'') && D.mkReject.note1==='原有笔记')
+      ok('T33 已全 done 日拒绝补卡且不覆盖笔记');
+    else bad('T33 已全 done 日拒绝失败', JSON.stringify(D.mkReject));
+    const B=D.mkBatch||{};
+    if(B.doneNote==='原笔记' && B.halfPicks && B.halfPicks.join(',')==='6,3'
+       && B.halfWeek===true && B.halfTop===true && B.halfNote==='半途笔记'
+       && B.halfPartsR===true && B.halfPartsS===true
+       && B.blankPicks && B.blankPicks.join(',')==='10' && B.blankWeek===true && B.blankTop===true
+       && /跳过 1 天已完成/.test(B.toast||''))
+      ok('T33 批量补卡：已完成跳过、半途补勾已选项不追加保底项、空白日补保底项，四处口径一致');
+    else bad('T33 批量补卡口径失败', JSON.stringify(B));
 
     // ===== T23：三选一菜单 + 放纵额度 + 统计（v2026-11-24b） =====
     if(ctx.__V2ERR) bad('三选一/额度模块校验脚本异常', ctx.__V2ERR);
@@ -2313,11 +2389,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-16a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-23a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v127') ok('P4 SW 缓存名已随部署递增：v127');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v128') ok('P4 SW 缓存名已随部署递增：v128');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
