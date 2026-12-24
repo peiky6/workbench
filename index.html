@@ -1280,7 +1280,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-23a';
+const APP_VERSION = '2026-12-24a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2738,8 +2738,12 @@ function homeReviewHtml(){
    明细本来就在体重页与各模块页，首页只保留行动区 + 数据速览，不再随使用天数变长。 */
 
 function recentCheckinsHtml(key){
-  const dates=Object.keys(rec(key)).filter(d=>rec(key)[d]&&rec(key)[d].done).sort((a,b)=>b.localeCompare(a)).slice(0,16);
-  if(!dates.length) return '<div class="secttitle">📅 打卡日期</div><p class="hint">还没有打卡记录，今天完成一次就会显示在这里～</p>';
+  // AI 改版后打卡判定走 aiDayDone（aiDaily + aiStudyTs），不再写 rec('ai')[d].done；
+  // 此处与 isDone/streak/total 对齐同一口径，避免底部残留 8 月旧版打卡日期。
+  const dates = key==='ai'
+    ? Object.keys(state.aiDaily||{}).sort((a,b)=>b.localeCompare(a)).filter(d=>aiDayDone(d)).slice(0,16)
+    : Object.keys(rec(key)).filter(d=>rec(key)[d]&&rec(key)[d].done).sort((a,b)=>b.localeCompare(a)).slice(0,16);
+  if(!dates.length) return '<div class="secttitle">📅 打卡日期</div><p class="hint">'+(key==='ai'?'还没有打卡记录，今天刷完 5 张术语卡就会显示在这里～':'还没有打卡记录，今天完成一次就会显示在这里～')+'</p>';
   return `<div class="secttitle">📅 打卡日期（最近 ${dates.length} 天${key==='ielts'?' · 点击查看当天内容':''}）</div><div class="datelist">${dates.map(d=>`<span class="dchip"${key==='ielts'?` onclick="showIeltsDay('${d}')" style="cursor:pointer"`:''}>${d.slice(5)}</span>`).join('')}</div>`;
 }
 function renderModule(key){

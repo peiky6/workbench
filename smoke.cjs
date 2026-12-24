@@ -1499,20 +1499,20 @@ if(htmlJs){
 ;try{ (function(){
   const I={};
   try{
-    const td='2026-12-16';
-    I.stale     = ivState({status:'upcoming',date:'2026-12-15'}, td); // 过期未处理 → overdue
-    I.today     = ivState({status:'upcoming',date:td}, td);           // 今天 → today
-    I.future    = ivState({status:'upcoming',date:'2026-12-20'}, td); // 未来 → upcoming
-    I.done      = ivState({status:'done',date:'2026-12-15'}, td);     // 终态优先 → done
-    I.cancelled = ivState({status:'cancelled',date:'2026-12-20'}, td);// 终态优先 → cancelled
-    I.noDate    = ivState({status:'upcoming',date:''}, td);           // 空日期 → upcoming
+    const td=today(), past=addDays(td,-1), future=addDays(td,4); // 相对日期：避免硬编码日期随天推进误判过期
+    I.stale     = ivState({status:'upcoming',date:past}, td);    // 过期未处理 → overdue
+    I.today     = ivState({status:'upcoming',date:td}, td);      // 今天 → today
+    I.future    = ivState({status:'upcoming',date:future}, td);  // 未来 → upcoming
+    I.done      = ivState({status:'done',date:past}, td);        // 终态优先 → done
+    I.cancelled = ivState({status:'cancelled',date:future}, td); // 终态优先 → cancelled
+    I.noDate    = ivState({status:'upcoming',date:''}, td);      // 空日期 → upcoming
     // 徽章文案三态
-    I.badgeOverdue=ivStatusBadge({status:'upcoming',date:'2026-12-15'});
+    I.badgeOverdue=ivStatusBadge({status:'upcoming',date:past});
     I.badgeToday=ivStatusBadge({status:'upcoming',date:td});
-    I.badgeFuture=ivStatusBadge({status:'upcoming',date:'2026-12-20'});
+    I.badgeFuture=ivStatusBadge({status:'upcoming',date:future});
     // 卡片渲染：过期卡含“标记完成”按钮、含 overdue 类、不含“取消”按钮；未来卡含“取消”
-    const staleIv={id:'ivX',status:'upcoming',date:'2026-12-15',company:'字节',name:'x'};
-    const futureIv={id:'ivY',status:'upcoming',date:'2026-12-20',company:'腾讯'};
+    const staleIv={id:'ivX',status:'upcoming',date:past,company:'字节',name:'x'};
+    const futureIv={id:'ivY',status:'upcoming',date:future,company:'腾讯'};
     I.cardStale   = interviewCardHtml(staleIv, td);
     I.cardFuture  = interviewCardHtml(futureIv, td);
     I.className   = ivCardClass(staleIv);
@@ -1584,14 +1584,70 @@ if(htmlJs){
   globalThis.__SK=K;
 })(); }catch(e){ globalThis.__SKERR=e.name+': '+e.message; }
 `;
+  const aiDatesScript = `
+;globalThis.__AIDERR=null;
+;try{ (function(){
+  const A={};
+  const ts=(y,m,d,h)=>new Date(y,m-1,d,h||10).getTime();
+  state=defaultState();
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript, ctx, {filename:'index.html', timeout:15000});
+    state.modules.ai={records:{'2026-08-10':{done:true},'2026-08-11':{done:true}}};
+    state.modules.news={records:{'2026-12-18':{done:true}}};
+    state.aiDaily={'2026-12-20':[100,101],'2026-12-21':[102,103],'2026-12-22':[104,105],'2026-12-23':[106,107,108]};
+    state.aiStudyTs={100:ts(2026,12,20),101:ts(2026,12,20),102:ts(2026,12,21),103:ts(2026,12,21),
+      106:ts(2026,12,23),107:ts(2026,12,23),108:ts(2026,12,23)};
+    A.t1=recentCheckinsHtml('ai');
+    A.isDoneMatch=[isDone('ai','2026-12-23'),isDone('ai','2026-12-22')];
+    A.other=recentCheckinsHtml('news');
+    A.oldKept=Object.keys(state.modules.ai.records).length;
+  }catch(e){ A.t1Err=e.name+': '+e.message; }
+  try{
+    state.aiDaily={}; A.empty=recentCheckinsHtml('ai');
+    delete state.aiDaily; A.undef=recentCheckinsHtml('ai');
+  }catch(e){ A.emptyErr=e.name+': '+e.message; }
+  try{
+    state.aiDaily={}; state.aiStudyTs={};
+    for(let i=20;i>=1;i--){
+      const d=addDays(today(),-i), p=d.split('-');
+      state.aiDaily[d]=[i]; state.aiStudyTs[i]=ts(+p[0],+p[1],+p[2]);
+    }
+    A.many=recentCheckinsHtml('ai'); A.oldest=addDays(today(),-20).slice(5);
+  }catch(e){ A.manyErr=e.name+': '+e.message; }
+  try{
+    state.aiDaily={'2026-12-01':[],'2026-12-02':[999]}; state.aiStudyTs={};
+    A.bad=recentCheckinsHtml('ai');
+  }catch(e){ A.badErr=e.name+': '+e.message; }
+  globalThis.__AID=A;
+})(); }catch(e){ globalThis.__AIDERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
     if(ctx.__E2) bad('AI 视图 aiLearn() 运行时异常（插队标记态）', ctx.__E2);
     else ok('AI 视图 aiLearn() 运行时无异常（插队标记态）');
   }catch(e){ bad('AI 视图运行时校验未能执行', e.message); }
+
+  // ===== AI 底部打卡日期口径行为级判定（v2026-12-24a）=====
+  if(ctx.__AIDERR) bad('AI 打卡日期脚本执行异常', ctx.__AIDERR);
+  const A=ctx.__AID||{};
+  if(A.t1Err||A.emptyErr||A.manyErr||A.badErr) bad('AI 打卡日期渲染异常', A.t1Err||A.emptyErr||A.manyErr||A.badErr);
+  else if(!/12-20/.test(A.t1||'') || !/12-21/.test(A.t1||'') || !/12-23/.test(A.t1||'')
+       || /08-10|08-11|12-22/.test(A.t1||'') || !/最近 3 天/.test(A.t1||'') || /今天完成一次/.test(A.t1||'')
+       || String(A.isDoneMatch)!=='true,false') bad('AI 底部打卡日期口径未与 isDone 对齐', (A.t1||'').slice(0,200));
+  else ok('AI 底部打卡日期走 aiDayDone 口径（仅 12 月完成日，8 月旧记录与未完成日均不显示）');
+  if(A.other && /12-18/.test(A.other) && !/08-10/.test(A.other) && A.oldKept===2)
+    ok('其他模块打卡日期口径不变，且 rec(ai) 8 月旧数据未被删除');
+  else bad('其他模块日期或旧数据保留异常', JSON.stringify({other:A.other,oldKept:A.oldKept}));
+  if(A.empty && A.undef && /今天刷完 5 张术语卡/.test(A.empty) && /今天刷完 5 张术语卡/.test(A.undef))
+    ok('AI 打卡日期空态（aiDaily 为空 / 缺失）正确且无异常');
+  else bad('AI 打卡日期空态异常', JSON.stringify({empty:A.empty,undef:A.undef}));
+  if(A.many && /最近 16 天/.test(A.many) && A.oldest && !A.many.includes(A.oldest))
+    ok('AI 打卡日期按降序最多显示最近 16 天');
+  else bad('AI 打卡日期 16 天上限异常', JSON.stringify({many:(A.many||'').slice(0,160),oldest:A.oldest}));
+  if(A.bad && /今天刷完 5 张术语卡/.test(A.bad)) ok('AI 打卡日期异常数据（空批次/缺时间戳）不抛错且不计入');
+  else bad('AI 打卡日期异常数据兜底失败', (A.bad||'').slice(0,160));
 
   // ===== P1 行为级判定 =====
   if(ctx.__P1ERR) bad('P1 脱敏脚本执行异常', ctx.__P1ERR);
@@ -2389,11 +2445,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-23a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-24a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v128') ok('P4 SW 缓存名已随部署递增：v128');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v129') ok('P4 SW 缓存名已随部署递增：v129');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
