@@ -668,7 +668,6 @@
           <option value="mana-diet">体重管理 · 三餐卡路里</option>
           <option value="mana-train">体重管理 · 训练打卡（含运动明细）</option>
           <option value="mana-exercise">体重管理 · 运动消耗明细（一行一条）</option>
-          <option value="mana-dinner">体重管理 · 晚餐正经饭与放纵餐</option>
           <option value="ielts">雅思英语 · 每日打卡</option>
           <option value="ai">AI 知识 · 术语掌握</option>
           <option value="sick">生病记录 · 症状/程度/用药/周期</option>
@@ -1289,7 +1288,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-25a';
+const APP_VERSION = '2026-12-25b';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2433,11 +2432,6 @@ function todayChecklistItems(){
   const ieltsDone=dayDone('ielts',td);
   const readDone=isDone('reading',td);
   const newsDone=isDone('news',td);
-  const tp=trainPlanToday(); const trainSkip=!!(m&&m.trainSkip); const trainDone=!!(m&&m.trainDone)||trainSkip;
-  let trainText;
-  if(!tp.items.length) trainText='今日休息日，轻松一下';
-  else if(trainSkip) trainText='今日不训练（已跳过）🚫';
-  else { const names=tp.items.map(it=>it.n).join('、'); trainText = trainDone ? ('已完成「'+names+'」训练计划') : ('下班后训练：'+names); }
   const hasMeals = !!(m&&m.meals&&MEAL_KEYS.some(k=>m.meals[k]&&m.meals[k].length));
   const dietText = hasMeals ? '已记录今日饮食' : '饮食打卡：记录今日餐次';
   const dietDone = hasMeals;
@@ -2447,8 +2441,7 @@ function todayChecklistItems(){
     {view:'ai', done:aiDayDone(), text: (function(){ const d=aiDayDone(); const p=(state.aiDaily||{})[today()]||[]; const n=p.length||5; return d?('AI 复习打卡完成（今日'+n+'张）'):('复习今日 AI 术语（'+n+' 张）'); })()},
     {view:'news', done:newsDone, text: newsDone?'已读今日虎嗅早报':'阅读虎嗅早报（新闻阅读）'},
     {view:'reading', done:readDone, text: readDone?'已阅读 5 分钟':'每日阅读5分钟'},
-    {view:'mana', done:dietDone, text: dietText},
-    {view:'mana', done:trainDone, text: trainText}
+    {view:'mana', done:dietDone, text: dietText}
   ];
   return items;
 }
@@ -2801,11 +2794,7 @@ function renderMonthly(){
   let wMax=null,wMaxD='',wMin=null,wMinD='';
   dates.forEach(d=>{ const r=rec('mana')[d]; if(r&&r.weight!=null){ const w=Number(r.weight); if(wMax==null||w>wMax){wMax=w;wMaxD=d;} if(wMin==null||w<wMin){wMin=w;wMinD=d;} } });
 
-  // 2) 训练达成次数（当天 trainDone 为 true 即计 1 次）
-  let trainCnt=0;
-  dates.forEach(d=>{ const r=rec('mana')[d]; if(r&&r.trainDone) trainCnt++; });
-
-  // 3) 雅思 听/说/读/写 打卡天数
+  // 2) 雅思 听/说/读/写 打卡天数
   const tags=['听','说','读','写']; const tagDays={听:0,说:0,读:0,写:0};
   dates.forEach(d=>{ const r=rec('ielts')[d]; if(r&&r.menu&&r.menu.picks){ const hit=new Set(); r.menu.picks.forEach(id=>{ const it=IELTS_MENU.find(x=>x.id===id); if(it&&it.tag&&tags.indexOf(it.tag)>=0&&r.menu.done&&r.menu.done[id]) hit.add(it.tag); }); hit.forEach(t=>tagDays[t]++); } });
 
@@ -2881,10 +2870,6 @@ function renderMonthly(){
     <div class="dcard">
       <div class="secttitle">🎯 体脂率</div>
       ${bfHtml}
-    </div>
-    <div class="dcard">
-      <div class="secttitle">🏋️ 训练计划达成</div>
-      <div class="stats">${stat(trainCnt+' 次','达成次数（当天完成训练即计 1 次）')}</div>
     </div>
     <div class="dcard">
       <div class="secttitle">🇬🇧 雅思打卡（按听/说/读/写）</div>
@@ -5059,56 +5044,6 @@ function dietGuideToday(){
   const m=dietModeToday();
   return m==='rest'?DIET_GUIDE.rest : (m==='free'?DIET_GUIDE.weekend : DIET_GUIDE.train);
 }
-function dietGuideHtml(){
-  const g=dietGuideToday(); const hasTl=!!g.timeline;
-  const t=manaToday();
-  const body=hasTl ? g.timeline.map(s=>`
-      <div class="grow">
-        <div class="gt">${s.time}<br><b>${s.title}</b></div>
-        <div class="gc">${s.text}<span class="gk"> ${s.kcal}</span></div>
-      </div>`).join('') : g.tips.map(x=>`<div class="rc">· ${x}</div>`).join('');
-  const modeBtn=m=>{
-    const on=(t.dietMode||'')===m; const cur=(!t.dietMode)&&dietModeToday()===m;
-    const cls=(on||cur)?'mini accent sm':'mini line sm';
-    const label={train:'🏋️ 训练日',rest:'🛋️ 休息日',free:'🍚 自由吃'}[m];
-    return `<button class="${cls}" onclick="setDietMode('${m}')">${label}</button>`;
-  };
-  const meta=DIET_GUIDE.meta, dm=DIET_GUIDE.dinnerMenu;
-  return `
-  <div class="dcard">
-    <div class="ltitle">🍽️ 今日饮食指南 <span class="rbadge">${g.tag}</span></div>
-    <div class="plan-ref">
-      <div class="pr-h">⏰ ${hasTl?('全天动线 · 合计 '+g.total):g.total}</div>
-      <div class="pr-sub">${g.note}</div>
-      ${body}
-      <div class="rc" style="border-bottom:none">${g.optional}</div>
-      <div class="inline" style="margin-top:6px;flex-wrap:wrap">${modeBtn('train')}${modeBtn('rest')}${modeBtn('free')}<button class="mini ${t.dietMode?'line':'accent'} sm" onclick="setDietMode('')">🔄 自动${t.dietMode?'':'（当前）'}</button></div>
-      <div class="pr-sub">${t.dietMode?'已手动指定方案，点「自动」恢复跟随训练打卡。':'自动判定：点「今日不训练」→ 休息日方案；周末不训练 → 自由吃。'}</div>
-    </div>
-    <details class="fold" style="margin-top:10px">
-      <summary>🍜 晚餐点单对照（四种常吃）</summary>
-      <div class="body">
-        ${dm.map(r=>`<div class="rc"><b>${r.t}</b> ${r.d} <span class="rk">${r.k}</span></div>`).join('')}
-        <div class="rc" style="color:#1b6ca8;background:#eaf4ff;border-radius:8px;padding:7px 9px;margin-top:6px;border-bottom:none">${DIET_GUIDE.dinnerMenuTip}</div>
-      </div>
-    </details>
-    <details class="fold" style="margin-top:10px">
-      <summary>📌 每天只看一个数：4 个掌心蛋白</summary>
-      <div class="body">
-        ${DIET_GUIDE.palm.map(p=>`<div class="rc">${p}</div>`).join('')}
-      </div>
-    </details>
-    <details class="fold" style="margin-top:10px">
-      <summary>🎯 目标与红线（${meta.updated} 修订）</summary>
-      <div class="body">
-        <div class="rc">${meta.goal}</div>
-        <div class="rc" style="color:var(--warn)">⚠️ ${meta.floor}</div>
-        <div class="rc" style="color:var(--warn);font-weight:700">⚠️ ${meta.hard}</div>
-        <div class="rc">📌 ${meta.rule}</div>
-      </div>
-    </details>
-  </div>`;
-}
 function trainKcal(met,min){ return Math.round(met*effectiveWeight()*min/60); }
 function toggleTrainDone(){ const t=manaToday(); t.trainDone=!t.trainDone; if(t.trainDone) t.trainSkip=false; delete t.dietMode; t.ts=Date.now(); save(); renderMana(); toast(t.trainDone?'已标记今日训练完成 🏁 · 饮食切回训练日方案':'已撤销训练完成打卡'); }
 function toggleTrainSkip(){ const t=manaToday(); t.trainSkip=!t.trainSkip; if(t.trainSkip) t.trainDone=false; delete t.dietMode; t.ts=Date.now(); save(); renderMana(); toast(t.trainSkip?('今日已标记为不训练 🚫 · 饮食切到'+(isWeekendDay()?'「周末自由吃」':'「休息日」')+'方案'):'已撤销「今日不训练」'); }
@@ -5155,15 +5090,6 @@ function trainRulesHtml(){
     <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#1b6ca8;list-style:none">📋 训练原则 &amp; 每周核对（点开看）</summary>
     <div style="margin-top:6px">${grp('🏋️ 乐刻训练打卡（通用）',TRAIN_RULES.general)}${grp('🎯 每天必做（7 天，含休息日）',TRAIN_RULES.daily)}${grp('📌 每周核对',TRAIN_RULES.weekly)}</div>
   </details>`;
-}
-function trainPlanHtml(){
-  const tp=trainPlanToday();
-  const tr=rec('mana')[today()]||{}; const tdf=!!(tr.trainDone); const tsk=!!(tr.trainSkip);
-  if(!tp.items.length){ return `<div class="plan-ref"><div class="pr-h">🕖 下班后训练 · 今日（${escapeHtml(tp.title)}）— 休息日，好好恢复～</div>${trainRulesHtml()}</div>`; }
-  const rows=tp.items.map(it=>`<div class="trow"><span>${escapeHtml(it.n)} · ${it.min}分钟</span></div>`).join('');
-  return `<div class="plan-ref"><div class="pr-h">🕖 下班后训练计划（${escapeHtml(tp.title)}）</div>${rows}
-    <button class="btn ${tdf?'ghost':'primary'} w100" onclick="toggleTrainDone()">${tdf?'✅ 今日训练已完成（点此撤销）':'🏁 标记今日训练完成打卡'}</button>
-    <button class="btn ${tsk?'ghost':'line'} w100" style="margin-top:8px" onclick="toggleTrainSkip()">${tsk?'🚫 今日不训练（点此撤销）':'🚫 今日不训练（跳过）'}</button>${trainRulesHtml()}</div>`;
 }
 let manaTrendMode='weight';
 function setManaTrend(mode){
@@ -5253,11 +5179,9 @@ function batchDinnerOk(sv, ev){
   if(n===0) toast('这些日期都已填过，无需补记');
   return n;
 }
-/* ---- 晚餐正经饭 v2 · 本周三选一 + 放纵额度（v2026-11-24b）----
+/* ---- 放纵额度：本周一次计划内放松 ----
    配置存 settings（不同步，单端用），每日标记存 records（跟着 ts 同步）。
    撤销放宽到「本周内」：两字段一起回退；放纵日记在点「用掉」当天。 */
-let nightMenuEditing=false, nightMenuDraft=['','',''];
-
 function isoWeekId(dateStr){
   const p=String(dateStr||today()).split('-').map(Number);
   if(p.length<3||p.some(x=>!Number.isFinite(x))) return '';
@@ -5268,45 +5192,9 @@ function isoWeekId(dateStr){
   const j4dow=(jan4.getDay()+6)%7, week1Thu=new Date(iy,0,4-j4dow+3);
   return iy+'-W'+String(Math.round((dt-week1Thu)/604800000)+1).padStart(2,'0');
 }
-function nightMenuList(){
-  const m=state.settings.nightMenu;
-  return (Array.isArray(m)&&m.length===3&&m.every(x=>typeof x==='string'))?m:null;
-}
 function ensureFreeMealWeek(){
   const s=state.settings, w=isoWeekId(today());
   if(!s.freeMealWeek||s.freeMealWeek!==w){ s.freeMealWeek=w; s.freeMealUsed=false; s.freeMealDate=''; save(); }
-}
-function menuEdit(on){
-  if(on){ const m=nightMenuList(); nightMenuDraft=m?m.slice():['','','']; }
-  nightMenuEditing=!!on; renderMana();
-}
-function menuDraftInput(i){ nightMenuDraft[i]=String(document.getElementById('nightMenu'+i).value||'').slice(0,12); }
-function saveNightMenu(){
-  const v=nightMenuDraft.map(x=>String(x||'').trim().slice(0,12));
-  if(v.some(x=>!x)){ toast('3 个都写上才保存'); return; }
-  state.settings.nightMenu=v; state.settings.nightMenuTs=Date.now();
-  nightMenuEditing=false; save(); renderMana(); toast('本周菜单已定 🍚');
-}
-function setDinnerPlan(i){
-  const t=manaToday();
-  if(t.dinnerPlan===i) delete t.dinnerPlan; else t.dinnerPlan=i;
-  t.ts=Date.now(); save(); renderMana();
-}
-function nightMenuHtml(){
-  const s=state.settings, menu=nightMenuList(), ts=Number(s.nightMenuTs)||0;
-  const stale=ts>0&&Date.now()-ts>7*86400000, t=manaToday();
-  const box=inner=>`<div style="border:1px dashed #e8b96a;border-radius:10px;padding:9px 10px;margin-bottom:9px;background:#fffaf0">
-    <div style="font-size:13px;font-weight:700;margin-bottom:5px">🍽️ 本周晚餐三选一 <span style="font-size:10px;color:var(--sub);font-weight:400">周日定好，每天点一个</span></div>${inner}</div>`;
-  if(nightMenuEditing){
-    return box(`<div class="mini-row" style="gap:5px">${[0,1,2].map(i=>`<input id="nightMenu${i}" type="text" maxlength="12" placeholder="第${i+1}个" value="${escapeAttr(nightMenuDraft[i]||'')}" oninput="menuDraftInput(${i})" style="width:30%;min-width:74px;font-size:12px" />`).join('')}</div>
-    <div class="mini-row" style="margin-top:6px"><button class="mini accent sm" onclick="saveNightMenu()">保存</button><button class="mini line sm" onclick="menuEdit(false)">取消</button></div>`);
-  }
-  if(!menu){
-    return box(`<p class="hint" style="margin:0 0 6px">还没定 · 周日一次定好本周 3 个，晚上就不用再想吃什么</p><button class="mini accent sm" onclick="menuEdit(true)">现在定 3 个</button>`);
-  }
-  const labels=['①','②','③'];
-  return box(`<div class="mini-row">${menu.map((m,i)=>`<button class="mini ${t.dinnerPlan===i?'accent':'line'} sm" onclick="setDinnerPlan(${i})">${labels[i]} ${escapeHtml(m)}</button>`).join('')}</div>
-    <div class="mini-row" style="margin-top:6px"><button class="mini line sm" onclick="menuEdit(true)">改菜单</button>${stale?'<span style="font-size:10px;color:var(--sub)">· 上周的菜单</span>':''}</div>`);
 }
 function useFreeMeal(){
   ensureFreeMealWeek();
@@ -5404,7 +5292,6 @@ function dinnerBlockHtml(){
     <div class="rc">· 看剧手边不摆零食袋，换热饮 / 口香糖</div></div>`;
   return `<div class="dcard">
     <div class="ltitle">🍚 晚餐正经饭 <span style="margin-left:auto;font-size:12px;color:var(--sub)">一天只勾一个</span></div>
-    ${nightMenuHtml()}
     ${freeMealHtml()}
     <div class="mini-row">${opt('na','未填',st===undefined)}${opt('ok','✓ 有正经饭',st===true)}${opt('no','✗ 没做到',st===false)}</div>
     <div class="mini-row" style="margin-top:8px">${DINNER_NIGHT_TYPES.map(chip).join('')}</div>
@@ -5432,19 +5319,6 @@ function calcDinnerStats(){
   const avg=days=>{ const ks=days.map(kcalIntakeOf).filter(k=>k!=null); return ks.length? Math.round(ks.reduce((a,b)=>a+b,0)/ks.length):null; };
   return { weekFilled:weekDays, weekDays, weekOk, weekRate: Math.round(weekOk/weekDays*100),
     okN:okDays.length, noN:noDays.length, okKcal:avg(okDays), noKcal:avg(noDays), maxStreak };
-}
-function dinnerStatsHtml(){
-  const s=calcDinnerStats();
-  const rate=s.weekOk+'/'+s.weekDays+' · '+s.weekRate+'%';
-  const ok=s.okKcal==null? '—' : (s.okKcal+'('+s.okN+'天)');
-  const no=s.noKcal==null? '—' : (s.noKcal+'('+s.noN+'天)');
-  return `<div class="dcard">
-    <div class="ltitle">🍚 晚餐正经饭 · 统计</div>
-    <div class="mrow"><span>本周达标率 <span style="font-size:10px;color:var(--sub)">周一至今</span></span><b>${rate}</b></div>
-    <div class="mrow"><span>达标 / 未达标日均热量 <span style="font-size:10px;color:var(--sub)">近 30 天</span></span><b style="font-size:12px">✓${ok} / ✗${no}</b></div>
-    <div class="mrow"><span>最长连续未达标 <span style="font-size:10px;color:var(--sub)">近 30 天</span></span><b>${s.maxStreak} 天</b></div>
-    <p class="hint">分母＝本周已过自然天数（周一至今天），没填的日期按未达标计。近 30 天对比只统计已填记录。</p>
-  </div>`;
 }
 function calcFreeMealStats(){
   const recs=rec('mana'), td=today();
@@ -5558,11 +5432,9 @@ function renderMana(){
     <div class="dcard">
       <div class="ltitle">🍽️ 饮食（输入即算卡路里）</div>
       ${mealsHtml}
-      <p class="hint" style="margin:4px 2px 8px">🍽️ 按今日饮食指南走：训练日 4 餐（含 16:30 加餐），休息日 3 餐不加餐；周末不训练为「自由吃」，家常菜正常吃、不套指南。点「今日不训练」会自动切换方案。</p>
       <div class="mrow" style="font-weight:800"><span>今日摄入合计</span><span>${intake} kcal</span></div>
     </div>
     ${dinnerBlockHtml()}
-    ${dietGuideHtml()}
     <div class="dcard">
       <div class="ltitle">🏃 运动（输入即算卡路里 · 支持模糊搜索）</div>
       <p class="hint" style="margin:2px 2px 8px">⚠️ 左手腱鞘炎：掌撑/握重动作做不了，课前说明换前臂支撑。</p>
@@ -5578,11 +5450,6 @@ function renderMana(){
       <div class="mrow" style="font-weight:800"><span>运动消耗合计</span><span>${exTotal} kcal</span></div>
     </div>
     <div class="dcard">
-      <div class="ltitle">🏋️ 训练计划（下班后）</div>
-      ${trainPlanHtml()}
-      <button class="btn line w100" style="margin-top:10px" onclick="openBatchTrain()">🗓️ 批量补训练达成（补历史漏打卡）</button>
-    </div>
-    <div class="dcard">
       <div class="ltitle">📊 今日热量结算</div>
       <div class="stats">
         <div class="stat"><b>${intake}</b><span>摄入(kcal)</span></div>
@@ -5594,7 +5461,6 @@ function renderMana(){
     </div>
     ${trendHtml}
     ${weightEnergyCardHtml()}
-    ${dinnerStatsHtml()}
     ${freeMealStatsHtml()}
     ${kcalWeeksHtml()}
     <div class="dcard">
@@ -6818,23 +6684,6 @@ function exportModuleCSV(mod){
       });
     });
     showCSVModal('exercise-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
-  } else if(mod === 'mana-dinner'){
-    // v2026-12-02a：晚餐正经饭 + 放纵餐逐日导出，带 ISO 周号便于按周汇总
-    rows.push(['日期', 'ISO周', '晚餐正经饭', '晚型', '三选一', '未达标原因', '放纵餐']);
-    const records = rec('mana');
-    const menu = nightMenuList();
-    Object.keys(records).sort().forEach(d=>{
-      const r = records[d]; if(!r) return;
-      const v = dinnerState(r);
-      const has = v!==undefined || (r.nightNote||'').trim() || r.freeMeal===true || r.dinnerPlan!=null;
-      if(!has) return;
-      const plan = r.dinnerPlan!=null ? (menu ? menu[r.dinnerPlan] : ('#'+r.dinnerPlan)) : '';
-      rows.push([d, isoWeekId(d),
-        v===true?'达标':(v===false?'未达标':'未填'),
-        DINNER_NIGHT_LABEL[nightTypeOf(r)]||'',
-        plan||'', (r.nightNote||'').replace(/\n/g,' '), r.freeMeal?'是':'否']);
-    });
-    showCSVModal('dinner-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'ielts'){
     rows.push(['日期', '听', '说', '读', '写', '当日分配项目', '已打卡项目']);
     const records = rec('ielts');
