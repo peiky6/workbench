@@ -760,7 +760,7 @@ function defaultState(){
       {name:'纳瓦尔宝典', cover:'', url:wereadUrl('纳瓦尔宝典'), total:0, current:0, finished:false, finishedDate:''}
     ],
     modules: Object.fromEntries(MODULES.map(m=>[m.key,{records:{}}])),
-    aiMastered:[], aiMasteredTs:{}, aiMasteredDel:{}, aiDaily:{}, aiStudy:{}, aiStudyTs:{}, aiPass1:[], aiExt:{}, aiReviewRound:0, aiReviewRoundStartTs:0, aiRoundStudy:{}, aiQueueTs:{}, aiRoundBaselineV2:0, aiDailyQuizDone:{}, aiDailyQuiz:{},
+    aiMastered:[], aiMasteredTs:{}, aiMasteredDel:{}, aiDaily:{}, aiDailyDone:{}, aiStudy:{}, aiStudyTs:{}, aiPass1:[], aiExt:{}, aiReviewRound:0, aiReviewRoundStartTs:0, aiRoundStudy:{}, aiQueueTs:{}, aiRoundBaselineV2:0, aiDailyQuizDone:{}, aiDailyQuiz:{},
     ieltsListened:[],
     trainCancel:{total:0, log:{}},
     planSkip:{},
@@ -997,6 +997,15 @@ function load(){
       s.aiReviewCycle = 1;
     }
     s.aiRoundStudy = s.aiRoundStudy || {}; s.aiQueueTs = s.aiQueueTs || {};
+    // v2026-12-24b：每日完成快照，完成事实不随后续刷卡覆盖时间戳而回退；
+    // 从既有 aiDaily + aiStudyTs 一次性回溯可识别的日期，已被覆盖的日期由「补打卡」补回。
+    s.aiDailyDone = s.aiDailyDone || {};
+    Object.keys(s.aiDaily||{}).forEach(d=>{
+      if(s.aiDailyDone[d]) return;
+      const picks=s.aiDaily[d];
+      if(picks && picks.length && picks.every(i=> s.aiStudyTs && s.aiStudyTs[i] && fmt(new Date(s.aiStudyTs[i]))===d))
+        s.aiDailyDone[d]={done:true, ts:Date.now(), picks:picks.slice(), src:'checkin'};
+    });
     const _baselineFresh = aiEnsureRoundBaseline(s);   // 老用户：历史刷满 3 遍算完成 1 轮；幂等、新设备不加
     s.ieltsListened = Array.isArray(s.ieltsListened) ? s.ieltsListened : [];
     s.profile = Object.assign(d.profile, s.profile||{});
@@ -1280,7 +1289,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-24a';
+const APP_VERSION = '2026-12-25a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2776,7 +2785,7 @@ function __wbRenderModuleInner(key){
       ${(key==='ielts'||key==='ai')?'':`<button class="btn ${done?'ghost':'primary'} w100" onclick="toggleDone('${key}')">${done?'✏️ 标记未完成':'✅ 标记今日完成'}</button>`}
     </div>
     ${learn}
-    ${recentCheckinsHtml(key)}`;
+    ${recentCheckinsHtml(key)}${key==='ai'?aiMakeupEntryHtml():''}`;
 }
 
 /* ---- 每月统计 ---- */
@@ -3334,6 +3343,45 @@ function aiQueueAt(idx){ return (state.aiQueueTs||{})[idx]||0; }
 function aiQueuePending(idx){ return aiQueueAt(idx) > ((state.aiStudyTs||{})[idx]||0); } // 刷过一次即出队
 function aiRoundLayer(){ const all=aiTermIdxList(); return all.length?Math.min.apply(null, all.map(aiRoundCount)):0; }
 function aiRoundDone(){ const all=aiTermIdxList(); return all.length>0 && all.every(i=>aiRoundCount(i)>=AI_REVIEW_TARGET); }
+/* ---- 每日完成快照（v2026-12-24b）----
+   完成打卡是当日既成事实，不由卡片当前 aiStudyTs 反推：后续再刷同一张卡会覆盖时间戳，
+   若无独立快照，昨日完成会被回溯抹除（连续天数 / 打卡日期同步回退）。 */
+function aiDailyDoneMap(){ state.aiDailyDone=state.aiDailyDone||{}; return state.aiDailyDone; }
+function aiDayDoneRaw(ds){
+  const day=ds||today();
+  const picks=(state.aiDaily||{})[day];
+  if(!picks||!picks.length) return false;
+  const ts=state.aiStudyTs||{};
+  return picks.every(idx=> ts[idx] && fmt(new Date(ts[idx]))===day);
+}
+function aiDayDone(ds){
+  const day=ds||today();
+  const m=state.aiDailyDone||{};
+  if(m[day] && m[day].done) return true;
+  if(aiDayDoneRaw(day)){ aiSyncDayDone(day); return true; }
+  return false;
+}
+function aiSyncDayDone(ds){
+  const day=ds||today(); if(day>today()) return;
+  const m=aiDailyDoneMap();
+  if(aiDayDoneRaw(day)){
+    if(m[day] && m[day].done) return;
+    m[day]={done:true, ts:Date.now(), picks:((state.aiDaily||{})[day]||[]).slice(), src:'checkin'};
+  }else if(day===today() && m[day] && m[day].src!=='makeup') delete m[day];
+}
+// 覆盖 aiStudyTs[idx] 前，先封存该卡上次刷卡日期的完成事实（按覆盖前的 ts 判定）
+function aiPreservePastDay(oldTs){
+  if(!oldTs) return;
+  const day=fmt(new Date(oldTs));
+  if(!day || day>=today()) return;
+  const picks=(state.aiDaily||{})[day];
+  if(!picks||!picks.length) return;
+  const m=aiDailyDoneMap();
+  if(m[day] && m[day].done) return;
+  const ts=state.aiStudyTs||{};
+  if(picks.every(i=> ts[i] && fmt(new Date(ts[i]))===day))
+    m[day]={done:true, ts:Date.now(), picks:picks.slice(), src:'checkin'};
+}
 // v101 基线：老用户（有首轮成绩/已掌握词/刷过卡）历史刷满 3 遍算完成 1 轮；标记跨端取 max，保证只加一次
 function aiEnsureRoundBaseline(s){
   const t=s||state; if(!t || Number(t.aiRoundBaselineV2)>0) return false;
@@ -3351,9 +3399,10 @@ function aiStudyTerm(idx){
   const n=aiStudyCount(idx)+1;
   const before=aiRoundCount(idx);
   const after=Math.min(AI_REVIEW_TARGET, before+1);
+  aiPreservePastDay((state.aiStudyTs||{})[idx]);
   state.aiStudy[idx]=n; state.aiStudyTs[idx]=Date.now(); state.aiRoundStudy[idx]=after;
   if(n>=AI_REVIEW_TARGET && !isMastered(idx)) aiMarkMastered(idx,true); // 满 3 遍自动计入已掌握（后台规则，不参与抽卡）
-  save(); aiRerender();
+  aiSyncDayDone(today()); save(); aiRerender();
   if(before<AI_REVIEW_TARGET && after===AI_REVIEW_TARGET) toast('本轮刷满 3 遍，已计入已掌握 🎉');
   else toast('已记第 '+n+' 遍 📖 本轮 '+after+'/'+AI_REVIEW_TARGET);
   aiCheckRound();
@@ -3364,9 +3413,10 @@ function aiStudyUndo(idx){
   state.aiRoundStudy=state.aiRoundStudy||{};
   const n=Math.max(0, aiStudyCount(idx)-1);
   const k=Math.max(0, aiRoundCount(idx)-1);
+  aiPreservePastDay((state.aiStudyTs||{})[idx]);
   state.aiStudy[idx]=n; state.aiStudyTs[idx]=Date.now(); state.aiRoundStudy[idx]=k;
   if(n<AI_REVIEW_TARGET && isMastered(idx)) aiMarkMastered(idx,false);
-  save(); aiRerender(); toast('已撤销一次，累计 '+n+' 遍 · 本轮 '+k+'/'+AI_REVIEW_TARGET);
+  aiSyncDayDone(today()); save(); aiRerender(); toast('已撤销一次，累计 '+n+' 遍 · 本轮 '+k+'/'+AI_REVIEW_TARGET);
 }
 // 统一的「掌握状态」写入：带时间戳(ts)，移除时记 del 时间戳，供多端同步做 last-write-wins，避免「移除后同步被复活」
 function aiMarkMastered(idx, mastered){
@@ -3396,21 +3446,18 @@ function aiTodayPicks(){
   // 异常兜底：云端合并等导致本轮已满但轮次尚未推进时，临时按新一轮给卡，不在此处改 state（轮次推进只在 aiCheckRound 中发生，避免双计）
   const rc=i=>roundFull?0:aiRoundCount(i);
   const layer=roundFull?0:aiRoundLayer();
-  // 答错 / 新词强制最前；其余只从「本轮遍数最少的那一层」取，刷过一次就沉到下一层
+  // 答错 / 新词强制最前；先取最低层，不足 5 张再按本轮遍数升序跨层补足，保证每天 5 张且当天固定
   const prior=seededShuffle(allIdx.filter(i=>aiQueuePending(i)), seed+7);
-  const rest=seededShuffle(allIdx.filter(i=>rc(i)<AI_REVIEW_TARGET && rc(i)===layer && !aiQueuePending(i)), seed);
-  const picks=[...prior, ...rest].slice(0,5);
+  const picks=[], used={};
+  prior.forEach(i=>{ if(picks.length<5 && !used[i]){ picks.push(i); used[i]=1; } });
+  for(let lv=layer; lv<=AI_REVIEW_TARGET && picks.length<5; lv++){
+    const pool=seededShuffle(allIdx.filter(i=>rc(i)<AI_REVIEW_TARGET && rc(i)===lv && !used[i]), seed+lv*13);
+    pool.forEach(i=>{ if(picks.length<5){ picks.push(i); used[i]=1; } });
+  }
   state.aiDaily[day]=picks; save();
   return picks;
 }
-// 今日 AI 术语卡待办判定：当日批次每张都刷过 ≥1 遍才算完成（与掌握状态、本轮遍数无关）
-function aiDayDone(ds){
-  const day=ds||today();
-  const picks=(state.aiDaily||{})[day];
-  if(!picks||!picks.length) return false;
-  const ts=state.aiStudyTs||{};
-  return picks.every(idx=> ts[idx] && fmt(new Date(ts[idx]))===day);
-}
+// 今日 AI 术语卡待办判定见 aiDayDone()（每日完成快照优先，回退 aiDayDoneRaw）
 // 一轮 = 全部词本轮各刷满 3 遍；达成即 +1 轮、清空本轮遍数，开启下一轮
 function aiAdvanceRound(){
   state.aiReviewRound=(state.aiReviewRound||0)+1;
@@ -3555,7 +3602,7 @@ function aiLearn(){
     <p class="hint">↑ 来自「学习计划」今日关联术语；下方为今日批次术语卡。</p>`;
   }
   const studiedToday=picks.filter(p=>{ const ts=(state.aiStudyTs||{})[p.idx]; return ts && fmt(new Date(ts))===today(); }).length;
-  const revBanner = '<div class="notice good">🎯 第 <b>'+((state.aiReviewRound||0)+1)+'</b> 轮 · 当前第 <b>'+Math.min(AI_REVIEW_TARGET, aiRoundLayer()+1)+'/'+AI_REVIEW_TARGET+'</b> 遍：每天最多 5 张，按本轮还没刷过的抽；答错 / 新词排最前。</div>';
+  const revBanner = '<div class="notice good">🎯 第 <b>'+((state.aiReviewRound||0)+1)+'</b> 轮 · 当前第 <b>'+Math.min(AI_REVIEW_TARGET, aiRoundLayer()+1)+'/'+AI_REVIEW_TARGET+'</b> 遍：每天 5 张，按本轮遍数从低到高补位；答错 / 新词排最前。每日完成状态独立留存，不会被后续刷卡覆盖。</div>';
   const ltitleText = '今日复习 '+studiedToday+'/'+picks.length;
   return `${aiLayerProgressHtml()}${revBanner}<div class="ailink" style="margin-bottom:8px"><button class="btn ghost" onclick="aiToggleAddTerm()">➕ 添加我的术语</button><div id="aiAddBox" style="display:none;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px"><div class="field"><input id="atTerm" placeholder="术语名（如 MoE 混合专家）" style="width:100%"></div><div class="field"><input id="atMean" placeholder="通俗含义" style="width:100%"></div><div class="field"><input id="atScene" placeholder="项目应用场景" style="width:100%"></div><div class="field"><select id="atLayer"><option>基础概念层</option><option>训练技术层</option><option>部署技术层</option><option>应用技术层</option></select></div><div class="field"><input id="atExample" placeholder="生动例子（可选）" style="width:100%"></div><button class="btn" onclick="aiAddTermFromForm()">💾 保存术语卡</button> <button class="mini line" onclick="aiToggleAddTerm()">取消</button></div></div><div class="learn"><div class="ltitle" style="display:flex;align-items:center;gap:8px">🧠 今日 AI 术语卡（${picks.length} 张）<span style="margin-left:auto;font-size:12px;color:var(--good)">${ltitleText}</span><button class="mini" onclick="aiOnlyUnmastered=!aiOnlyUnmastered;render()">${aiOnlyUnmastered?'🗂 全部术语（点回今日）':'📅 今日批次（点看全部）'}</button></div>`+
     `<div class="layer-legend">共 ${total} 词 · 4 大层级：<span class="lc" style="background:#e8f0ff;color:#3b6fe0">基础概念</span><span class="lc" style="background:#eafaf0;color:#27a567">训练技术</span><span class="lc" style="background:#fff3e0;color:#e0861e">部署技术</span><span class="lc" style="background:#fdeef5;color:#d64b8b">应用技术</span></div>`+
@@ -3572,7 +3619,118 @@ function aiLearn(){
         <button class="mtoggle" onclick="aiStudyTerm(${key})">📖 已学习（记第 ${c+1} 遍）</button>
         ${c>0?`<button class="mini line" onclick="aiStudyUndo(${key})">↺ 撤销一次</button>`:''}
       </div>`; }).join(''):'<div class="notice">🎉 本轮已刷完，明天开启下一轮。</div>')+
-    `<p class="hint">🔁 <b>本轮规则</b>：一张卡本轮刷满 <b>${AI_REVIEW_TARGET} 遍</b>即计入已掌握；每读完一遍点「📖 已学习」记一次。<br>📅 每天 0 点从「<b>本轮还没刷过这一遍</b>」的词里抽最多 5 张，答错 / 新词排最前，当天固定不跳动；全部词刷满 3 遍即完成一轮并开启下一轮。点右上角可切换「今日批次 / 全部术语」，误点用「↺ 撤销一次」。词库共 ${total} 词。</p></div>` + aiQuizRender();
+    `<p class="hint">🔁 <b>本轮规则</b>：一张卡本轮刷满 <b>${AI_REVIEW_TARGET} 遍</b>即计入已掌握；每读完一遍点「📖 已学习」记一次。<br>📅 每天 0 点按本轮遍数从低到高抽 <b>5 张</b>，答错 / 新词排最前，当天固定不跳动；每日完成状态独立留存，不会被后续刷卡覆盖；全部词刷满 3 遍即完成一轮并开启下一轮。点右上角可切换「今日批次 / 全部术语」，误点用「↺ 撤销一次」。词库共 ${total} 词。</p></div>` + aiQuizRender();
+}
+
+/* ---- AI 术语补打卡（v2026-12-24b，参考雅思补打卡）----
+   复用 sheet 弹层；只补历史（≤ 昨天），拒绝今天与未来；已完成日不覆盖；
+   半途完成日补勾当天已刷卡，空白日按日期种子补记 5 张清单；
+   仅写 aiDailyDone / aiDaily，不伪造 aiStudy / aiRoundStudy / aiStudyTs / aiMastered。 */
+function aiMakeupEntryHtml(){
+  return `<div style="margin-top:10px"><button class="btn line w100" onclick="openAiMakeup()">🗓️ 补打卡（单日精确补 / 区间批量补）</button><p class="hint">只补历史漏打卡（≤ 昨天），补记完成状态，不计入复习遍数与已掌握。</p></div>`;
+}
+function aiMakeupSeedPicks(ds){ return seededShuffle(aiTermIdxList(), Number(String(ds).replace(/-/g,''))||1).slice(0,5); }
+function aiMakeupDayState(ds){
+  const daily=(state.aiDaily||{})[ds]||[], ts=state.aiStudyTs||{};
+  const studied=daily.filter(i=>ts[i] && fmt(new Date(ts[i]))===ds);
+  return {daily, studied};
+}
+function aiMakeupGridHtml(ds, picks){
+  return picks.map(idx=>{
+    const t=aiTermByIdx(idx); if(!t) return '';
+    const on=picks.indexOf(idx)>=0;
+    return `<button type="button" class="mini ${on?'accent':'line'} sm amk-pick" data-idx="${escapeAttr(String(idx))}" onclick="setAiMakeupPick(${escapeAttr(String(jsKey(idx)))})" style="margin:2px 4px 2px 0">${escapeHtml(String(t.term).split('（')[0])}</button>`;
+  }).join('') || '<p class="hint">暂无可选术语卡。</p>';
+}
+function aiMakeupAfter(){ renderModule('ai'); render(); if(typeof renderMonthly==='function') renderMonthly(); }
+function openAiMakeup(){
+  const td=today(), yd=addDays(td,-1);
+  const st=aiMakeupDayState(yd);
+  const defPicks=(st.studied.length?st.studied:(st.daily.length?st.daily:aiMakeupSeedPicks(yd))).slice(0,5);
+  document.getElementById('sheet').innerHTML=`
+    <h3>🗓️ AI 术语补打卡</h3>
+    <p class="desc">只补历史漏打卡（≤ 昨天）；今天请正常刷卡。补记的是「当日完成」事实，<b>不计入复习遍数、已掌握与卡片时间戳</b>，已完成日不覆盖。</p>
+    <div class="mrow"><span>单日日期</span><input type="date" id="amDate" value="${yd}" max="${yd}" onchange="aiMakeupDateChange()" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+    <p class="hint">下方为该日术语卡（可多选，最多 5 张）；半途完成日默认勾选当天已刷卡。</p>
+    <div style="margin:6px 0" id="amGrid">${aiMakeupGridHtml(yd, defPicks)}</div>
+    <div class="inline"><input id="amNote" type="text" maxlength="100" placeholder="笔记（选填，≤100 字）" style="flex:1" /></div>
+    <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doAiMakeup()">确认补打卡这一天</button></div>
+    <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1b6ca8;list-style:none">📆 区间批量补（点开）</summary>
+      <p class="hint" style="margin:8px 0 4px">已完成的日子跳过；半途完成日按当天已刷卡补勾；空白日按日期种子补记 5 张清单。均不计入复习遍数。</p>
+      <div class="mrow"><span>起始日期</span><input type="date" id="amStart" value="${addDays(yd,-6)}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mrow"><span>结束日期</span><input type="date" id="amEnd" value="${yd}" max="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
+      <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doBatchAiMakeup()">确认批量补卡</button></div>
+    </details>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="closeSheet()">关闭</button></div>`;
+  const box=document.getElementById('sheet');
+  box.dataset.amPicks=JSON.stringify(defPicks);
+  box.dataset.amDate=yd;
+  document.getElementById('sheetMask').classList.add('show');
+}
+function aiMakeupDateChange(){
+  const box=document.getElementById('sheet'); if(!box) return;
+  let ds=document.getElementById('amDate').value;
+  if(!ds) return;
+  if(ds>=today()){ ds=addDays(today(),-1); document.getElementById('amDate').value=ds; toast('只能补历史日期（≤ 昨天），今天请正常刷卡'); }
+  const st=aiMakeupDayState(ds);
+  const defPicks=(st.studied.length?st.studied:(st.daily.length?st.daily:aiMakeupSeedPicks(ds))).slice(0,5);
+  box.dataset.amDate=ds; box.dataset.amPicks=JSON.stringify(defPicks);
+  document.getElementById('amGrid').innerHTML=aiMakeupGridHtml(ds, defPicks);
+}
+function setAiMakeupPick(idx){
+  const box=document.getElementById('sheet'); if(!box) return;
+  let picks=[]; try{ picks=JSON.parse(box.dataset.amPicks||'[]'); }catch(e){ picks=[]; }
+  const i=picks.indexOf(idx);
+  if(i>=0) picks.splice(i,1);
+  else{ if(picks.length>=5){ toast('最多选 5 张'); return; } picks.push(idx); }
+  box.dataset.amPicks=JSON.stringify(picks);
+  box.querySelectorAll('.amk-pick').forEach(b=>{
+    const k=b.dataset.idx, key=/^-?\d+$/.test(k)?Number(k):k;
+    b.className='mini '+(picks.indexOf(key)>=0?'accent':'line')+' sm amk-pick';
+  });
+}
+function doAiMakeup(){
+  const box=document.getElementById('sheet');
+  const ds=document.getElementById('amDate').value;
+  if(!ds){ toast('请先选择日期'); return; }
+  if(ds>=today()){ toast('只能补历史日期（≤ 昨天），今天请正常刷卡'); return; }
+  if(aiDayDone(ds)){ toast('该日已完成打卡，不覆盖'); return; }
+  let picks=[]; try{ picks=JSON.parse(box.dataset.amPicks||'[]'); }catch(e){ picks=[]; }
+  const st=aiMakeupDayState(ds);
+  const finalPicks=st.studied.length ? st.studied.slice() : picks.slice();
+  if(!finalPicks.length){ toast('请至少选 1 张术语卡'); return; }
+  const note=(document.getElementById('amNote').value||'').trim();
+  aiDailyDoneMap()[ds]={done:true, ts:Date.now(), picks:finalPicks, note, src:'makeup'};
+  state.aiDaily=state.aiDaily||{};
+  if(!state.aiDaily[ds]) state.aiDaily[ds]=finalPicks.slice();
+  save(); closeSheet(); aiMakeupAfter();
+  toast('✅ 已补 '+ds+' · 连续天数 / 打卡日期已更新');
+}
+function doBatchAiMakeup(){
+  const sv=document.getElementById('amStart').value, ev=document.getElementById('amEnd').value;
+  if(!sv||!ev){ toast('请先选择起止日期'); return; }
+  const sd=new Date(sv+'T00:00:00'), ed=new Date(ev+'T00:00:00');
+  if(isNaN(sd.getTime())||isNaN(ed.getTime())){ toast('日期格式有误'); return; }
+  if(sd>ed){ toast('起始日期不能晚于结束日期'); return; }
+  if(ev>=today()){ toast('批量补卡只到昨天，今天请正常刷卡'); return; }
+  let n=0, skip=0; const d=new Date(sd.getTime()), m=aiDailyDoneMap();
+  state.aiDaily=state.aiDaily||{};
+  while(d<=ed){
+    const ds=fmt(d);
+    if(aiDayDone(ds)) skip++;
+    else{
+      const st=aiMakeupDayState(ds);
+      const picks=st.studied.length ? st.studied.slice() : (st.daily.length?st.daily.slice():aiMakeupSeedPicks(ds));
+      if(!state.aiDaily[ds]) state.aiDaily[ds]=picks.slice();
+      m[ds]={done:true, ts:Date.now(), picks, note:'', src:'makeup'};
+      n++;
+    }
+    d.setDate(d.getDate()+1);
+  }
+  if(!n){ toast('这些日子都已完成打卡，无需补卡'); return; }
+  save(); closeSheet(); aiMakeupAfter();
+  toast('✅ 已批量补卡 '+n+' 天'+(skip?' · 跳过 '+skip+' 天已完成':''));
 }
 
 /* 每日自测已移除（与当日 5 张卡高度重合、无检验价值）；每周六测试保留。
@@ -6300,6 +6458,11 @@ function mergeState(remote){
   state.aiDailyQuizDone=Object.assign({}, remote.aiDailyQuizDone||{}, state.aiDailyQuizDone||{});
   state.aiDailyQuiz=Object.assign({}, remote.aiDailyQuiz||{}, state.aiDailyQuiz||{});
   state.aiDaily=Object.assign({}, remote.aiDaily||{}, state.aiDaily||{});   // 当日批次本机优先
+  // AI 每日完成快照（含补打卡）：按 ts 的 last-write-wins，避免补卡被旧端覆盖
+  { const ld=state.aiDailyDone||{}, rd=remote.aiDailyDone||{}, out=Object.assign({},ld);
+    Object.keys(rd).forEach(d=>{ const a=out[d], b=rd[d];
+      if(!a || (b && (b.ts||0)>=(a.ts||0))) out[d]=b; });
+    state.aiDailyDone=out; }
   // 阅读逐日进度：按 ts 的 last-write-wins
   { const ld=state.readDaily||{}, rdd=remote.readDaily||{}, out=Object.assign({},ld);
     Object.keys(rdd).forEach(d=>{ const a=out[d], b=rdd[d];
@@ -6321,7 +6484,7 @@ function mergeState(remote){
   const MERGE_EXPLICIT = new Set(['user','profile','newsLinks','readingBooks','readingFinished','readingAch',
     'aiMastered','aiMasteredTs','aiMasteredDel','aiStudy','aiStudyTs','aiExt','aiPass1','aiReviewCycle',
     'aiRoundStudy','aiQueueTs','aiRoundBaselineV2',
-    'aiDaily','aiDailyQuiz','aiDailyQuizDone','aiReviewRound','aiReviewRoundStartTs','ieltsListened',
+    'aiDaily','aiDailyDone','aiDailyQuiz','aiDailyQuizDone','aiReviewRound','aiReviewRoundStartTs','ieltsListened',
     'settings','customFoods','customExercises','notes','qa','modules','interviews','sickRecords','outputs','outTags',
     'readDaily','readPages']);
   // 未登记字段：默认深合并 + 一次汇总告警，将来新增字段不会再静默丢失

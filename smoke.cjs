@@ -1620,8 +1620,109 @@ if(htmlJs){
   globalThis.__AID=A;
 })(); }catch(e){ globalThis.__AIDERR=e.name+': '+e.message; }
 `;
+  const aiV2Script = `
+;globalThis.__AIV2ERR=null;
+;try{ (function(){
+  const V={};
+  const og=document.getElementById;
+  const mk=(id)=>({ id, innerHTML:'', value:'', dataset:{}, textContent:'', style:{}, className:'',
+    classList:{add(){},remove(){}}, querySelectorAll:()=>[], appendChild(){}, remove(){},
+    setAttribute(){}, getAttribute(){return null;}, addEventListener(){} });
+  const nodes={ sheet:mk('sheet'), sheetMask:mk('sheetMask'), main:mk('main') };
+  document.getElementById=function(id){ if(!nodes[id]) nodes[id]=mk(id); return nodes[id]; };
+  const ts=(d)=>new Date(d+'T10:00:00').getTime();
+  const td=today(), yd=addDays(td,-1);
+  V.ydMd=yd.slice(5); V.tsTd=ts(td);
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript, ctx, {filename:'index.html', timeout:15000});
+    // T1：最低层仅 1 张，其余在第 1/2 层 → 今日补足 5 张且当天固定
+    state=defaultState(); state.aiRoundStudy={}; state.aiQueueTs={};
+    const all=aiTermIdxList();
+    state.aiRoundStudy[all[0]]=0;
+    for(let i=1;i<all.length;i++) state.aiRoundStudy[all[i]]= (i%3===0?2:1);
+    V.picks=aiTodayPicks(); V.pickLen=V.picks.length;
+    V.pickStable=JSON.stringify(V.picks)===JSON.stringify(aiTodayPicks());
+  }catch(e){ V.t1Err=e.name+': '+e.message; }
+  try{
+    // T2：答错入队排最前，总数仍 5
+    state=defaultState(); state.aiRoundStudy={}; state.aiQueueTs={40:Date.now()+100000};
+    V.qPicks=aiTodayPicks(); V.qFirst=V.qPicks[0]; V.qLen=V.qPicks.length;
+  }catch(e){ V.t2Err=e.name+': '+e.message; }
+  try{
+    // T3：昨天 5 张全刷完，今天刷其中 1 张 → 昨天完成不被抹除
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    state.aiDaily[yd]=[0,1,2,3,4]; [0,1,2,3,4].forEach(i=> state.aiStudyTs[i]=ts(yd));
+    aiSyncDayDone(yd); V.ydBefore=aiDayDone(yd);
+    state.aiDaily[td]=[0]; state.aiStudyTs[0]=ts(td); aiSyncDayDone(td);
+    V.ydAfter=aiDayDone(yd); V.datesAfter=recentCheckinsHtml('ai');
+  }catch(e){ V.t3Err=e.name+': '+e.message; }
+  try{
+    // T3b：aiStudyTerm 覆盖旧时间戳前的写前封存
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    state.aiStudy={}; state.aiRoundStudy={};
+    state.aiDaily[yd]=[0,1]; state.aiStudyTs[0]=ts(yd); state.aiStudyTs[1]=ts(yd);
+    aiSyncDayDone(yd); aiStudyTerm(0);
+    V.preserveYd=!!(state.aiDailyDone[yd]&&state.aiDailyDone[yd].done);
+  }catch(e){ V.t3bErr=e.name+': '+e.message; }
+  try{
+    // T4：单日补昨天（时间戳被覆盖场景），且不改复习遍数与时间戳
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    state.aiDaily[yd]=[0,1,2,3,4]; [0,1,2,3,4].forEach(i=> state.aiStudyTs[i]=ts(yd));
+    state.aiStudyTs[0]=ts(td);
+    V.ydRawBefore=aiDayDoneRaw(yd); V.ydDoneBefore=aiDayDone(yd);
+    openAiMakeup(); document.getElementById('amDate').value=yd; nodes.sheet.dataset.amPicks='[0,1,2,3,4]'; doAiMakeup();
+    V.ydDoneAfter=aiDayDone(yd); V.mkSrc=state.aiDailyDone[yd]&&state.aiDailyDone[yd].src;
+    V.studyTsAfter=state.aiStudyTs[0]; V.studyAfter=JSON.stringify(state.aiStudy||{});
+  }catch(e){ V.t4Err=e.name+': '+e.message; }
+  try{
+    // T5：半途完成日补勾当天已刷卡
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    state.aiDaily[yd]=[0,1,2,3,4]; state.aiStudyTs[0]=ts(yd); state.aiStudyTs[1]=ts(yd);
+    openAiMakeup(); document.getElementById('amDate').value=yd; doAiMakeup();
+    V.halfDone=aiDayDone(yd); V.halfPicks=state.aiDailyDone[yd]&&state.aiDailyDone[yd].picks;
+  }catch(e){ V.t5Err=e.name+': '+e.message; }
+  try{
+    // T6：区间批量补（已完成跳过、空白日按日期种子补记 5 张）
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    const d0=addDays(yd,-2), d1=yd;
+    state.aiDaily[d0]=[0]; state.aiStudyTs[0]=ts(d0); aiSyncDayDone(d0);
+    openAiMakeup();
+    document.getElementById('amStart').value=d0;
+    document.getElementById('amEnd').value=d1;
+    doBatchAiMakeup();
+    V.batchDone0=aiDayDone(d0); V.batchDone1=aiDayDone(d1);
+    V.batchSrc0=state.aiDailyDone[d0]&&state.aiDailyDone[d0].src;
+    V.batchPicks1=(state.aiDaily[d1]||[]).length;
+  }catch(e){ V.t6Err=e.name+': '+e.message; }
+  try{
+    // T7：撤销不影响任何历史日
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    state.aiDaily[yd]=[0]; state.aiStudyTs[0]=ts(yd); aiSyncDayDone(yd);
+    state.aiDaily[td]=[1]; state.aiStudyTs[1]=ts(td); aiSyncDayDone(td);
+    aiStudyUndo(1); V.undoYd=aiDayDone(yd);
+  }catch(e){ V.t7Err=e.name+': '+e.message; }
+  try{
+    // T8：今天 / 未来与起止颠倒均拒绝
+    state=defaultState(); state.aiDaily={}; state.aiStudyTs={}; state.aiDailyDone={};
+    openAiMakeup();
+    document.getElementById('amDate').value=td; doAiMakeup();
+    document.getElementById('amStart').value=yd; document.getElementById('amEnd').value=td; doBatchAiMakeup();
+    V.rejectToday=Object.keys(state.aiDailyDone||{}).length===0;
+  }catch(e){ V.t8Err=e.name+': '+e.message; }
+  try{
+    // T9：aiDailyDone 同步合并按 ts last-write-wins
+    state=defaultState(); state.aiDailyDone={};
+    mergeState({aiDailyDone:{[yd]:{done:true,ts:2000,src:'makeup'}}});
+    V.mergeIn=!!(state.aiDailyDone[yd]&&state.aiDailyDone[yd].done);
+    state.aiDailyDone[yd]={done:false,ts:1000,src:'checkin'};
+    mergeState({aiDailyDone:{[yd]:{done:true,ts:3000,src:'makeup'}}});
+    V.mergeLww=state.aiDailyDone[yd].ts===3000 && state.aiDailyDone[yd].done===true;
+  }catch(e){ V.t9Err=e.name+': '+e.message; }
+  document.getElementById=og;
+  globalThis.__AIV2=V;
+})(); }catch(e){ globalThis.__AIV2ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -1648,6 +1749,35 @@ if(htmlJs){
   else bad('AI 打卡日期 16 天上限异常', JSON.stringify({many:(A.many||'').slice(0,160),oldest:A.oldest}));
   if(A.bad && /今天刷完 5 张术语卡/.test(A.bad)) ok('AI 打卡日期异常数据（空批次/缺时间戳）不抛错且不计入');
   else bad('AI 打卡日期异常数据兜底失败', (A.bad||'').slice(0,160));
+
+  // ===== AI 每日 5 张 / 完成快照 / 补打卡行为级判定（v2026-12-24b）=====
+  if(ctx.__AIV2ERR) bad('AI v2 脚本执行异常', ctx.__AIV2ERR);
+  const AV=ctx.__AIV2||{};
+  const vErrs=['t1Err','t2Err','t3Err','t3bErr','t4Err','t5Err','t6Err','t7Err','t8Err','t9Err'].map(k=>AV[k]).filter(Boolean);
+  if(vErrs.length) bad('AI v2 内部执行异常', vErrs.join(' | '));
+  else{
+    if(AV.pickLen===5 && AV.pickStable) ok('T1 AI 今日批次跨层补足恒 5 张且当天固定');
+    else bad('T1 AI 今日批次不足或未固定', JSON.stringify({len:AV.pickLen,stable:AV.pickStable}));
+    if(AV.qLen===5 && AV.qFirst===40) ok('T2 AI 答错/新词入队排最前且总数 5 张');
+    else bad('T2 AI 入队优先异常', JSON.stringify({len:AV.qLen,first:AV.qFirst}));
+    if(AV.ydBefore===true && AV.ydAfter===true && String(AV.datesAfter||'').includes(AV.ydMd)) ok('T3 今天刷昨天的卡，昨天完成快照不被回溯抹除');
+    else bad('T3 昨天完成被回退', JSON.stringify({before:AV.ydBefore,after:AV.ydAfter,md:AV.ydMd}));
+    if(AV.preserveYd===true) ok('T3b aiStudyTerm 覆盖时间戳前自动封存旧日完成事实');
+    else bad('T3b 写前封存失效', String(AV.preserveYd));
+    if(AV.ydRawBefore===false && AV.ydDoneBefore===false && AV.ydDoneAfter===true && AV.mkSrc==='makeup'
+       && AV.studyTsAfter===AV.tsTd && AV.studyAfter==='{}') ok('T4 单日补回昨天恢复完成，且不改复习遍数与卡片时间戳');
+    else bad('T4 单日补卡口径异常', JSON.stringify({raw:AV.ydRawBefore,before:AV.ydDoneBefore,after:AV.ydDoneAfter,src:AV.mkSrc,ts:AV.studyTsAfter,tsTd:AV.tsTd,study:AV.studyAfter}));
+    if(AV.halfDone===true && JSON.stringify(AV.halfPicks)==='[0,1]') ok('T5 半途完成日补勾当天已刷卡，不追加其它卡');
+    else bad('T5 半途完成日补勾异常', JSON.stringify({done:AV.halfDone,picks:AV.halfPicks}));
+    if(AV.batchDone0===true && AV.batchDone1===true && AV.batchSrc0==='checkin' && AV.batchPicks1===5) ok('T6 区间批量补跳过已完成日，空白日补记 5 张');
+    else bad('T6 区间批量补异常', JSON.stringify({d0:AV.batchDone0,d1:AV.batchDone1,src0:AV.batchSrc0,p1:AV.batchPicks1}));
+    if(AV.undoYd===true) ok('T7 撤销操作不影响历史日完成状态');
+    else bad('T7 撤销回溯抹除历史日', String(AV.undoYd));
+    if(AV.rejectToday===true) ok('T8 今天/未来与起止颠倒补卡请求被拒绝');
+    else bad('T8 未来日期补卡未被拦截', String(AV.rejectToday));
+    if(AV.mergeIn===true && AV.mergeLww===true) ok('T9 aiDailyDone 跨端同步按 ts last-write-wins 合并');
+    else bad('T9 aiDailyDone 合并异常', JSON.stringify({in:AV.mergeIn,lww:AV.mergeLww}));
+  }
 
   // ===== P1 行为级判定 =====
   if(ctx.__P1ERR) bad('P1 脱敏脚本执行异常', ctx.__P1ERR);
@@ -2445,11 +2575,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-24a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-25a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v129') ok('P4 SW 缓存名已随部署递增：v129');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v130') ok('P4 SW 缓存名已随部署递增：v130');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
