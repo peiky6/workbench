@@ -668,6 +668,7 @@
           <option value="mana-diet">体重管理 · 三餐卡路里</option>
           <option value="mana-train">体重管理 · 训练打卡（含运动明细）</option>
           <option value="mana-exercise">体重管理 · 运动消耗明细（一行一条）</option>
+          <option value="mana-freeMeal">体重管理 · 放纵额度（逐日存档）</option>
           <option value="ielts">雅思英语 · 每日打卡</option>
           <option value="ai">AI 知识 · 术语掌握</option>
           <option value="sick">生病记录 · 症状/程度/用药/周期</option>
@@ -1288,7 +1289,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-25c';
+const APP_VERSION = '2026-12-25d';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -5227,7 +5228,9 @@ function freeMealHtml(){
    复用训练补卡的 sheet 弹层；日期输入 max=今天，拒绝未来；批量只补未填。 */
 function openDinnerMakeup(){
   const td=today(), yd=addDays(td,-1);
-  document.getElementById('sheet').innerHTML=`
+  const sh=document.getElementById('sheet');
+  delete sh.dataset.dmFreeMeal; delete sh.dataset.dmFreeTouched;
+  sh.innerHTML=`
     <h3>🗓️ 补记历史晚餐</h3>
     <p class="desc">补记漏打卡的日子。原因会存进「我的产出」，页面统计与 CSV 同步生效。</p>
     <div class="mrow"><span>单日日期</span><input type="date" id="dmDate" value="${yd}" max="${td}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
@@ -5236,6 +5239,7 @@ function openDinnerMakeup(){
       <button class="mini accent sm" onclick="setDinnerMakeup('ok')">✓ 有正经饭</button>
       <button class="mini line sm" onclick="setDinnerMakeup('no')">✗ 没做到</button>
     </div>
+    <div class="mini-row" style="margin:6px 0"><button class="mini line sm" id="dmFreeBtn" onclick="toggleMakeupFreeMeal()">🍬 记为放纵餐</button><span class="hint" id="dmFreeHint" style="margin:0">可把这一天补记为放纵（不影响本周额度）</span></div>
     <div class="inline"><input id="dmNote" type="text" maxlength="50" placeholder="没做到原因（选填，≤50 字，存进我的产出）" style="flex:1" /></div>
     <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doDinnerMakeup()">确认补记这一天</button></div>
     <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
@@ -5255,6 +5259,15 @@ function setDinnerMakeup(mode){
   order.forEach((m,i)=>{ const b=box.querySelectorAll('button')[i]; if(b) b.className='mini '+(m===mode?'accent':'line')+' sm'; });
   document.getElementById('sheet').dataset.dmMode=mode;
 }
+function toggleMakeupFreeMeal(){
+  const sh=document.getElementById('sheet');
+  const on=sh.dataset.dmFreeMeal==='1';
+  sh.dataset.dmFreeMeal=on?'':'1'; sh.dataset.dmFreeTouched='1';
+  const b=document.getElementById('dmFreeBtn');
+  if(b) b.className='mini '+(on?'line':'accent')+' sm';
+  const hint=document.getElementById('dmFreeHint');
+  if(hint) hint.textContent=on?'可把这一天补记为放纵（不影响本周额度）':'✓ 确认后把这一天记为放纵餐（再点取消）';
+}
 function doDinnerMakeup(){
   const ds=document.getElementById('dmDate').value;
   if(!ds){ toast('请先选择日期'); return; }
@@ -5265,6 +5278,14 @@ function doDinnerMakeup(){
   // 未填模式顺手清原因；✗ 模式才收原因；✓ 模式忽略原因输入，避免误沉淀
   if(mode==='no') setNightNoteOn(ds, note);
   else if(mode==='na') setNightNoteOn(ds, '');
+  // 补记放纵餐：只写当日 freeMeal，不改本周 settings 额度（与「用掉」独立）
+  const sh=document.getElementById('sheet');
+  if(sh.dataset.dmFreeTouched==='1'){
+    const r=manaDay(ds);
+    if(sh.dataset.dmFreeMeal==='1') r.freeMeal=true;
+    else delete r.freeMeal;
+    r.ts=Date.now();
+  }
   save(); closeSheet();
   if(typeof renderMana==='function') renderMana();
   toast('✅ 已补记 '+ds+' · 统计已更新');
@@ -5279,25 +5300,10 @@ function doBatchDinnerMakeup(){
 }
 
 function dinnerBlockHtml(){
-  const t=manaToday();
-  const st=dinnerState(t);
-  const nt=nightTypeOf(t);
-  const opt=(mode,label,on)=>`<button class="mini ${on?'accent':'line'} sm" onclick="setDinnerOk('${mode}')">${label}</button>`;
-  const chip=k=>`<button class="mini ${nt===k?'accent':'line'} sm" onclick="setNightType('${k}')">${DINNER_NIGHT_LABEL[k]}</button>`;
-  const nightTip=DINNER_NIGHT_TIP[nt]
-    ? `<div class="rc"><b>今晚这顿怎么吃</b> · ${DINNER_NIGHT_TIP[nt]}</div>` : '';
-  const tips=`<div class="plan-ref">${nightTip}
-    <div class="rc"><b>防今晚爆食 · 配套 2 条</b></div>
-    <div class="rc">· 午餐吃到 600–700（白天吃够，夜里不找补）</div>
-    <div class="rc">· 看剧手边不摆零食袋，换热饮 / 口香糖</div></div>`;
   return `<div class="dcard">
     <div class="ltitle">🎬 本周放纵额度</div>
     ${freeMealHtml()}
-    <div class="mini-row">${opt('na','未填',st===undefined)}${opt('ok','✓ 有正经饭',st===true)}${opt('no','✗ 没做到',st===false)}</div>
-    <div class="mini-row" style="margin-top:8px">${DINNER_NIGHT_TYPES.map(chip).join('')}</div>
-    ${tips}
-    <div class="inline"><input id="nightNote" type="text" maxlength="50" placeholder="今天为什么没做到？（选填，≤50 字）" value="${escapeAttr(t.nightNote||'')}" onchange="setNightNote(this.value)" /></div>
-    <div class="mini-row" style="margin-top:8px"><button class="mini line sm" onclick="openDinnerMakeup()">🗓️ 补记历史（漏打卡 / 批量补 ✓）</button></div>
+    <div class="mini-row" style="margin-top:8px"><button class="mini line sm" onclick="openDinnerMakeup()">🗓️ 补记历史（含放纵餐 / 批量补 ✓）</button></div>
   </div>`;
 }
 function calcDinnerStats(){
@@ -5362,7 +5368,7 @@ function freeMealStatsHtml(){
     <div class="mrow"><span>每周使用次数 <span style="font-size:10px;color:var(--sub)">近4周 · 应≤1</span></span><b style="font-size:12px">${wstr}</b></div>
     <div class="mrow"><span>放纵日 vs 普通日热量差 <span style="font-size:10px;color:var(--sub)">近30天</span></span><b style="font-size:12px">${freeV} / ${normV} · 差 ${diff(s.freeAvg,s.normalAvg)}</b></div>
     <div class="mrow"><span>放纵后 3 天热量 <span style="font-size:10px;color:var(--sub)">D+1~D+3</span></span><b style="font-size:12px">${afterV} / ${normV} · 差 ${diff(s.afterAvg,s.normalAvg)}</b></div>
-    <p class="hint">放纵日记在「用掉」当天；无热量记录的日期跳过、不按 0 算。历史记录没有这个字段，不计入。</p>
+    <p class="hint">放纵日记在「用掉」或补记当天；无热量记录的日期跳过、不按 0 算。历史记录没有这个字段，不计入。</p>
   </div>`;
 }
 function renderMana(){
@@ -6684,6 +6690,19 @@ function exportModuleCSV(mod){
       });
     });
     showCSVModal('exercise-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
+  } else if(mod === 'mana-freeMeal'){
+    // 放纵额度逐日存档：含放纵标记、原因备注与当日收支，便于外部复盘
+    rows.push(['日期', 'ISO周', '放纵餐', '原因备注', '当日摄入kcal', '当日总消耗kcal', '净收支kcal']);
+    const records = rec('mana');
+    Object.keys(records).sort().forEach(d=>{
+      const r = records[d]; if(!r) return;
+      const note = (r.nightNote||'').replace(/\n/g,' ');
+      if(r.freeMeal!==true && !note.trim()) return;
+      const intake = kcalIntakeOf(d), out = tdeeOf(d);
+      rows.push([d, isoWeekId(d), r.freeMeal===true?'是':'否', note,
+        intake==null?'':intake, out, intake==null?'':(intake-out)]);
+    });
+    showCSVModal('freemeal-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'ielts'){
     rows.push(['日期', '听', '说', '读', '写', '当日分配项目', '已打卡项目']);
     const records = rec('ielts');

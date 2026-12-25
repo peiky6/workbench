@@ -714,6 +714,15 @@ if(htmlJs){
     exportModuleCSV('reading'); R.csvReading=globalThis.__CSV['reading-'+today()+'.csv']||'';
   }catch(e){ R.csvReadingErr=e.name+': '+e.message; }
   try{
+    // 放纵额度逐日存档 CSV
+    state=defaultState();
+    const fr=rec('mana');
+    fr['2026-12-20']={freeMeal:true, meals:{dinner:[{n:'火锅',k:1200}]}, nightNote:'聚餐'},
+    fr['2026-12-21']={nightNote:'没吃上正经饭'};
+    fr['2026-12-19']={weight:60}; // 无关记录不导出
+    exportModuleCSV('mana-freeMeal'); R.csvFreeMeal=globalThis.__CSV['freemeal-'+today()+'.csv']||'';
+  }catch(e){ R.csvFreeMealErr=e.name+': '+e.message; }
+  try{
     state.aiMastered=allAiTerms().map(x=>x.key);
     state.settings.aiKeepReview=true; state.settings.aiDailyQuiz=false;
     state.aiDaily={}; state.aiDaily[today()]=[0,1,2];
@@ -923,7 +932,7 @@ if(htmlJs){
       '📈 趋势分析','⚖️ 体重趋势与能量收支','📈 近 8 周摄入','🏋️ 训练打卡周视图','📅 历史回顾'];
     P.order=keys.map(function(k){return (P.mana||'').indexOf(k);});
     P.removed=['本周晚餐三选一','🍽️ 今日饮食指南','🏋️ 训练计划（下班后）','🍚 晚餐正经饭 · 统计'].map(function(k){return (P.mana||'').indexOf(k);});
-    P.kept=['🎬 本周放纵额度','✓ 有正经饭','补记历史'].map(function(k){return (P.mana||'').indexOf(k);});
+    P.kept=['🎬 本周放纵额度','本周额度','用掉','补记历史'].map(function(k){return (P.mana||'').indexOf(k);});
     P.titleCount=(P.mana||'').split('🎬 本周放纵额度').length-1;
   }catch(e){ P.orderErr=e.name+': '+e.message; }
   try{
@@ -1844,6 +1853,11 @@ if(htmlJs){
   if(R.csvReadingErr) bad('阅读 CSV 执行异常', R.csvReadingErr);
   else if(/阅读后页/.test(R.csvReading||'') && /,30,/.test(R.csvReading||'')) ok('阅读 CSV 含「阅读后页」数值');
   else bad('阅读 CSV 缺阅读后页码', (R.csvReading||'').slice(0,160));
+  if(R.csvFreeMealErr) bad('放纵额度 CSV 执行异常', R.csvFreeMealErr);
+  else if(/ISO周/.test(R.csvFreeMeal||'') && /2026-12-20/.test(R.csvFreeMeal||'') && !/火锅/.test(R.csvFreeMeal||'')
+       && /聚餐/.test(R.csvFreeMeal||'') && /没吃上正经饭/.test(R.csvFreeMeal||'') && !/2026-12-19/.test(R.csvFreeMeal||''))
+    ok('放纵额度 CSV 含放纵日/原因/ISO周，无关记录不导出');
+  else bad('放纵额度 CSV 列值或行过滤错误', (R.csvFreeMeal||'').slice(0,200));
   if(R.aiDoneErr) bad('aiDayDone 执行异常', R.aiDoneErr);
   else if(R.aiDone===false) ok('全掌握后 AI 待办仍未完成（复习闭环生效，掌握不短路）');
   else bad('全掌握后 AI 待办被短路为已完成', String(R.aiDone));
@@ -1948,8 +1962,8 @@ if(htmlJs){
   else bad('T1/AC1 体重页顺序错误', JSON.stringify(P2.order));
   if(Array.isArray(P2.removed) && P2.removed.every(x=>x===-1)) ok('AC 四处删除项在体重页零残留');
   else bad('AC 删除项仍有残留', JSON.stringify(P2.removed));
-  if(Array.isArray(P2.kept) && P2.kept.every(x=>x>=0)) ok('AC 卡片改名「本周放纵额度」及后续选项完整');
-  else bad('AC 卡片改名后保留区受损', JSON.stringify(P2.kept));
+  if(Array.isArray(P2.kept) && P2.kept.every(x=>x>=0)) ok('AC 本周放纵额度卡保留标题/额度/用掉/补记历史');
+  else bad('AC 本周放纵额度卡保留区受损', JSON.stringify(P2.kept));
   if(P2.titleCount===1) ok('AC 「本周放纵额度」标题唯一且与内部小标题不重名');
   else bad('AC 「本周放纵额度」标题出现次数异常', P2.titleCount);
   if(P2.firstCard && /⚖️ 记录今日身体指标/.test(P2.firstCard) && !/<svg/.test(P2.firstCard)
@@ -2172,9 +2186,9 @@ if(htmlJs){
     else bad('T22 最长连续未达标计算错误', JSON.stringify(D.streak));
     if(D.noStatsFn && D.emptyHtml==='') ok('T22 晚餐正经饭·统计卡已删除');
     else bad('T22 晚餐正经饭·统计卡仍存在');
-    if(D.blockHtml && D.blockHtml.includes('防今晚爆食') && D.blockHtml.includes('今晚这顿怎么吃'))
-      ok('T22 提示区分组：今晚这顿 / 防今晚爆食·配套2条');
-    else bad('T22 提示区分组文案缺失');
+    if(D.blockHtml && !D.blockHtml.includes('防今晚爆食') && !D.blockHtml.includes('今晚这顿怎么吃'))
+      ok('T22 卡片已移除建议区与场景提示');
+    else bad('T22 卡片建议区仍有残留');
     if(D.noteTrim && D.noteOut && D.noteOut.length===1) ok('T22 原因写入产出池：去空格、来源 dinner、单日一条');
     else bad('T22 原因写入产出池失败', JSON.stringify(D.noteOut));
     if(D.noteOutCleared===false) ok('T22 清空原因时产出同步移除');
@@ -2544,11 +2558,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-25c\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-25d\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v132') ok('P4 SW 缓存名已随部署递增：v132');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v133') ok('P4 SW 缓存名已随部署递增：v133');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -2578,6 +2592,19 @@ if(htmlJs){
   if(clBody && !/trainText|下班后训练|今日休息日|今日不训练/.test(clBody[0]) && !/trainDone/.test(clBody[0]))
     ok('AC 首页待办清单已移除训练提示项（进度分母同步减 1）');
   else bad('AC 首页待办清单仍含训练提示');
+  // 四次确认：日常三态/场景建议/原因空删除，额度与补记历史保留，补记支持放纵餐，新增放纵额度 CSV
+  const dbBody=rawHtml.match(/function dinnerBlockHtml\(\)\{[\s\S]*?\n\}/);
+  if(dbBody && /freeMealHtml\(\)/.test(dbBody[0]) && /openDinnerMakeup\(\)/.test(dbBody[0])
+     && !/setDinnerOk|DINNER_NIGHT_TYPES|nightNote|防今晚爆食|今天为什么没做到/.test(dbBody[0]))
+    ok('AC 卡片仅保留本周额度 + 补记历史，日常三态/建议/原因空已删除');
+  else bad('AC 卡片精简口径不符');
+  if(rawHtml.includes('🍬 记为放纵餐') && rawHtml.includes('function toggleMakeupFreeMeal')
+     && /sh\.dataset\.dmFreeMeal==='1'/.test(rawHtml))
+    ok('AC 补记历史弹层已支持「记为放纵餐」');
+  else bad('AC 补记历史未支持放纵餐');
+  if(rawHtml.includes('value="mana-freeMeal"') && rawHtml.includes("mod === 'mana-freeMeal'"))
+    ok('AC CSV 下拉与导出分支已新增放纵额度存档');
+  else bad('AC 放纵额度 CSV 缺失');
   // P2 安全基线不回退
   for(const [t,d] of [['delete clone.settings;','云端载荷剔除 settings'],
     ["if(!writeCreds()) throw new Error",'独立键写失败时不写脱敏主存'],
