@@ -1288,7 +1288,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-25b';
+const APP_VERSION = '2026-12-25c';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -5216,7 +5216,7 @@ function freeMealHtml(){
   ensureFreeMealWeek();
   const s=state.settings, used=!!s.freeMealUsed;
   return `<div style="border:1px dashed #e8b96a;border-radius:10px;padding:9px 10px;margin-bottom:9px;background:#fffaf0">
-    <div style="font-size:13px;font-weight:700;margin-bottom:5px">🎬 本周放纵额度 <span style="font-size:10px;color:var(--sub);font-weight:400">${used?'1 / 1 ✓ 已用':'0 / 1'}</span></div>
+    <div style="font-size:12px;color:var(--sub);margin-bottom:5px">本周额度 ${used?'1 / 1 ✓ 已用':'0 / 1'}</div>
     ${used
       ? `<button class="mini line sm" onclick="undoFreeMeal()">撤销本次</button><span style="font-size:10px;color:var(--sub);margin-left:6px">本周内可撤 · 下周一重置</span>`
       : `<button class="mini accent sm" onclick="useFreeMeal()">用掉</button><span style="font-size:10px;color:var(--sub);margin-left:6px">本周一次计划内的放松</span>`}
@@ -5291,7 +5291,7 @@ function dinnerBlockHtml(){
     <div class="rc">· 午餐吃到 600–700（白天吃够，夜里不找补）</div>
     <div class="rc">· 看剧手边不摆零食袋，换热饮 / 口香糖</div></div>`;
   return `<div class="dcard">
-    <div class="ltitle">🍚 晚餐正经饭 <span style="margin-left:auto;font-size:12px;color:var(--sub)">一天只勾一个</span></div>
+    <div class="ltitle">🎬 本周放纵额度</div>
     ${freeMealHtml()}
     <div class="mini-row">${opt('na','未填',st===undefined)}${opt('ok','✓ 有正经饭',st===true)}${opt('no','✗ 没做到',st===false)}</div>
     <div class="mini-row" style="margin-top:8px">${DINNER_NIGHT_TYPES.map(chip).join('')}</div>

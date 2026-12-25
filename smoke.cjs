@@ -923,7 +923,8 @@ if(htmlJs){
       '📈 趋势分析','⚖️ 体重趋势与能量收支','📈 近 8 周摄入','🏋️ 训练打卡周视图','📅 历史回顾'];
     P.order=keys.map(function(k){return (P.mana||'').indexOf(k);});
     P.removed=['本周晚餐三选一','🍽️ 今日饮食指南','🏋️ 训练计划（下班后）','🍚 晚餐正经饭 · 统计'].map(function(k){return (P.mana||'').indexOf(k);});
-    P.kept=['🍚 晚餐正经饭','🎬 本周放纵额度','✓ 有正经饭','补记历史'].map(function(k){return (P.mana||'').indexOf(k);});
+    P.kept=['🎬 本周放纵额度','✓ 有正经饭','补记历史'].map(function(k){return (P.mana||'').indexOf(k);});
+    P.titleCount=(P.mana||'').split('🎬 本周放纵额度').length-1;
   }catch(e){ P.orderErr=e.name+': '+e.message; }
   try{
     let renders=0; const oRender=render;
@@ -1947,8 +1948,10 @@ if(htmlJs){
   else bad('T1/AC1 体重页顺序错误', JSON.stringify(P2.order));
   if(Array.isArray(P2.removed) && P2.removed.every(x=>x===-1)) ok('AC 四处删除项在体重页零残留');
   else bad('AC 删除项仍有残留', JSON.stringify(P2.removed));
-  if(Array.isArray(P2.kept) && P2.kept.every(x=>x>=0)) ok('AC 晚餐正经饭保留「本周放纵额度」及后续选项完整');
-  else bad('AC 晚餐正经饭保留区受损', JSON.stringify(P2.kept));
+  if(Array.isArray(P2.kept) && P2.kept.every(x=>x>=0)) ok('AC 卡片改名「本周放纵额度」及后续选项完整');
+  else bad('AC 卡片改名后保留区受损', JSON.stringify(P2.kept));
+  if(P2.titleCount===1) ok('AC 「本周放纵额度」标题唯一且与内部小标题不重名');
+  else bad('AC 「本周放纵额度」标题出现次数异常', P2.titleCount);
   if(P2.firstCard && /⚖️ 记录今日身体指标/.test(P2.firstCard) && !/<svg/.test(P2.firstCard)
      && /onclick="saveBody\(\)"/.test(P2.firstCard) && !/openAntafuImport/.test(P2.firstCard)) ok('T2/AC2 记录卡为第一张、无图表无导入按钮，仅 1 个记录按钮');
   else bad('T2/AC2 记录卡结构错误', (P2.firstCard||'').slice(0,180));
@@ -2541,11 +2544,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-25b\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-25c\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v131') ok('P4 SW 缓存名已随部署递增：v131');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v132') ok('P4 SW 缓存名已随部署递增：v132');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
