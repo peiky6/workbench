@@ -1289,7 +1289,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-25d';
+const APP_VERSION = '2026-12-25e';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -5224,40 +5224,21 @@ function freeMealHtml(){
   </div>`;
 }
 
-/* ---- 补记历史晚餐（v2026-12-02a）：单日精确补 + 区间批量补 ✓ ----
-   复用训练补卡的 sheet 弹层；日期输入 max=今天，拒绝未来；批量只补未填。 */
+/* ---- 补记历史放纵（v2026-12-25d）：单日补记放纵餐 + 原因 ----
+   复用 sheet 弹层；日期输入 max=今天，拒绝未来；只写当日记录，不改本周共享额度。 */
 function openDinnerMakeup(){
   const td=today(), yd=addDays(td,-1);
   const sh=document.getElementById('sheet');
   delete sh.dataset.dmFreeMeal; delete sh.dataset.dmFreeTouched;
   sh.innerHTML=`
-    <h3>🗓️ 补记历史晚餐</h3>
-    <p class="desc">补记漏打卡的日子。原因会存进「我的产出」，页面统计与 CSV 同步生效。</p>
+    <h3>🗓️ 补记历史放纵</h3>
+    <p class="desc">补记放纵当天与原因。原因会存进「我的产出」，页面统计与 CSV 同步生效。</p>
     <div class="mrow"><span>单日日期</span><input type="date" id="dmDate" value="${yd}" max="${td}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
-    <div class="mini-row" style="margin:6px 0">
-      <button class="mini line sm" onclick="setDinnerMakeup('na')">未填</button>
-      <button class="mini accent sm" onclick="setDinnerMakeup('ok')">✓ 有正经饭</button>
-      <button class="mini line sm" onclick="setDinnerMakeup('no')">✗ 没做到</button>
-    </div>
     <div class="mini-row" style="margin:6px 0"><button class="mini line sm" id="dmFreeBtn" onclick="toggleMakeupFreeMeal()">🍬 记为放纵餐</button><span class="hint" id="dmFreeHint" style="margin:0">可把这一天补记为放纵（不影响本周额度）</span></div>
     <div class="inline"><input id="dmNote" type="text" maxlength="50" placeholder="没做到原因（选填，≤50 字，存进我的产出）" style="flex:1" /></div>
     <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doDinnerMakeup()">确认补记这一天</button></div>
-    <details style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1b6ca8;list-style:none">📆 区间批量补 ✓（点开）</summary>
-      <p class="hint" style="margin:8px 0 4px">只补没填过的日子，已标记的 ✓ / ✗ 不会被改动。</p>
-      <div class="mrow"><span>起始日期</span><input type="date" id="dmStart" value="${yd}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
-      <div class="mrow"><span>结束日期</span><input type="date" id="dmEnd" value="${yd}" max="${td}" style="width:150px;border:1px solid #cfe3f7;background:#fff;border-radius:7px;padding:4px 6px;font-size:13px;color:var(--ink);font-family:inherit;"></div>
-      <div class="mini-row" style="margin-top:8px"><button class="mini accent sm" onclick="doBatchDinnerMakeup()">确认批量补 ✓</button></div>
-    </details>
     <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="closeSheet()">关闭</button></div>`;
   document.getElementById('sheetMask').classList.add('show');
-}
-function setDinnerMakeup(mode){
-  const box=document.getElementById('sheet').querySelectorAll('.mini-row')[0];
-  if(!box) return;
-  const order=['na','ok','no'];
-  order.forEach((m,i)=>{ const b=box.querySelectorAll('button')[i]; if(b) b.className='mini '+(m===mode?'accent':'line')+' sm'; });
-  document.getElementById('sheet').dataset.dmMode=mode;
 }
 function toggleMakeupFreeMeal(){
   const sh=document.getElementById('sheet');
@@ -5271,39 +5252,29 @@ function toggleMakeupFreeMeal(){
 function doDinnerMakeup(){
   const ds=document.getElementById('dmDate').value;
   if(!ds){ toast('请先选择日期'); return; }
-  const mode=document.getElementById('sheet').dataset.dmMode||'na';
+  if(ds>today()){ toast('不能补记未来的日期'); return; }
   const note=document.getElementById('dmNote').value||'';
-  const ok=setDinnerOkOn(ds, mode);
-  if(!ok){ toast('不能补记未来的日期'); return; }
-  // 未填模式顺手清原因；✗ 模式才收原因；✓ 模式忽略原因输入，避免误沉淀
-  if(mode==='no') setNightNoteOn(ds, note);
-  else if(mode==='na') setNightNoteOn(ds, '');
-  // 补记放纵餐：只写当日 freeMeal，不改本周 settings 额度（与「用掉」独立）
   const sh=document.getElementById('sheet');
+  const r=manaDay(ds);
+  // 补记放纵餐：只写当日 freeMeal，不改本周 settings 额度（与「用掉」独立）
   if(sh.dataset.dmFreeTouched==='1'){
-    const r=manaDay(ds);
     if(sh.dataset.dmFreeMeal==='1') r.freeMeal=true;
     else delete r.freeMeal;
-    r.ts=Date.now();
   }
+  if(note.trim()) setNightNoteOn(ds, note);
+  r.ts=Date.now();
   save(); closeSheet();
   if(typeof renderMana==='function') renderMana();
   toast('✅ 已补记 '+ds+' · 统计已更新');
 }
-function doBatchDinnerMakeup(){
-  const sv=document.getElementById('dmStart').value, ev=document.getElementById('dmEnd').value;
-  const n=batchDinnerOk(sv, ev);
-  if(!n) return;
-  closeSheet();
-  if(typeof renderMana==='function') renderMana();
-  toast('✅ 已批量补 ✓ '+n+' 天');
-}
 
 function dinnerBlockHtml(){
+  const t=manaToday();
   return `<div class="dcard">
     <div class="ltitle">🎬 本周放纵额度</div>
     ${freeMealHtml()}
-    <div class="mini-row" style="margin-top:8px"><button class="mini line sm" onclick="openDinnerMakeup()">🗓️ 补记历史（含放纵餐 / 批量补 ✓）</button></div>
+    <div class="inline" style="margin-top:8px"><input id="nightNote" type="text" maxlength="50" placeholder="放纵原因（选填，≤50 字）" value="${escapeAttr(t.nightNote||'')}" onchange="setNightNote(this.value)" /></div>
+    <div class="mini-row" style="margin-top:8px"><button class="mini line sm" onclick="openDinnerMakeup()">🗓️ 补记历史（放纵餐 / 原因）</button></div>
   </div>`;
 }
 function calcDinnerStats(){

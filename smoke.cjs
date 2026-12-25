@@ -2558,11 +2558,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-25d\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-25e\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v133') ok('P4 SW 缓存名已随部署递增：v133');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v134') ok('P4 SW 缓存名已随部署递增：v134');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -2592,15 +2592,20 @@ if(htmlJs){
   if(clBody && !/trainText|下班后训练|今日休息日|今日不训练/.test(clBody[0]) && !/trainDone/.test(clBody[0]))
     ok('AC 首页待办清单已移除训练提示项（进度分母同步减 1）');
   else bad('AC 首页待办清单仍含训练提示');
-  // 四次确认：日常三态/场景建议/原因空删除，额度与补记历史保留，补记支持放纵餐，新增放纵额度 CSV
+  // 五次确认：主卡保留额度 + 放纵原因空 + 补记历史，三态/建议删除；补记弹层仅留放纵餐与原因
   const dbBody=rawHtml.match(/function dinnerBlockHtml\(\)\{[\s\S]*?\n\}/);
   if(dbBody && /freeMealHtml\(\)/.test(dbBody[0]) && /openDinnerMakeup\(\)/.test(dbBody[0])
-     && !/setDinnerOk|DINNER_NIGHT_TYPES|nightNote|防今晚爆食|今天为什么没做到/.test(dbBody[0]))
-    ok('AC 卡片仅保留本周额度 + 补记历史，日常三态/建议/原因空已删除');
-  else bad('AC 卡片精简口径不符');
-  if(rawHtml.includes('🍬 记为放纵餐') && rawHtml.includes('function toggleMakeupFreeMeal')
-     && /sh\.dataset\.dmFreeMeal==='1'/.test(rawHtml))
-    ok('AC 补记历史弹层已支持「记为放纵餐」');
+     && /id="nightNote"/.test(dbBody[0]) && /放纵原因/.test(dbBody[0])
+     && !/setDinnerOk|DINNER_NIGHT_TYPES|防今晚爆食|今天为什么没做到/.test(dbBody[0]))
+    ok('AC 主卡保留本周额度/放纵原因空/补记历史，三态与建议已删');
+  else bad('AC 主卡精简口径不符');
+  const mkBody=rawHtml.match(/function openDinnerMakeup\(\)\{[\s\S]*?\n\}/);
+  if(mkBody && mkBody[0].includes('🍬 记为放纵餐') && mkBody[0].includes('没做到原因')
+     && !/setDinnerMakeup|区间批量补|dmStart|dmEnd|✓ 有正经饭|✗ 没做到/.test(mkBody[0]))
+    ok('AC 补记弹层仅保留「记为放纵餐」与「没做到原因」');
+  else bad('AC 补记弹层仍有遗留三态或批量补 ✓');
+  if(rawHtml.includes('function toggleMakeupFreeMeal') && /sh\.dataset\.dmFreeMeal==='1'/.test(rawHtml))
+    ok('AC 补记弹层放纵餐开关可用');
   else bad('AC 补记历史未支持放纵餐');
   if(rawHtml.includes('value="mana-freeMeal"') && rawHtml.includes("mod === 'mana-freeMeal'"))
     ok('AC CSV 下拉与导出分支已新增放纵额度存档');
