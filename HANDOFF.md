@@ -1,7 +1,7 @@
 # 祈·自律工作台 — 交接手册
 
 > 供外部工具 / 协作者 / 手机云端任务修改本工作台时参考。
-> 最新线上版本：**APP_VERSION `2026-12-16a` / SW `qi-workbench-v127`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，本次提交：`新增生病记录模块 + 修复过期面试状态口径`）。
+> 最新线上版本：**APP_VERSION `2026-12-26a` / SW `qi-workbench-v135`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，本次提交：`运动模块新增居家锻炼打卡与补卡，与历史训练打卡合并`）。
 > ⚠️ 本文档于 2026-11-17 按线上 `origin/main` 与本地实测全量重写。行号随版本漂移，检索请优先用函数名。改完请同步更新本手册顶部版本号。
 
 ## 1. 项目定位
@@ -11,7 +11,7 @@
 - 手机云端改码：全程走 GitHub clone → 改 → push，云端沙箱**看不到本地路径**。完整流程见项目资产 `MOBILE-WORKFLOW.md`。
 
 ## 2. 技术栈与架构
-- 核心逻辑在 `index.html`（473,834 字节）；**内置 AI 笔记外置为 `data-notes.js`（255,119 字节）**，通过 `<script src="data-notes.js"></script>` 注入全局 `BUILTIN_NOTES`——无构建多文件方案，**不是 fetch**。
+- 核心逻辑在 `index.html`（478,877 字节）；**内置 AI 笔记外置为 `data-notes.js`（255,119 字节）**，通过 `<script src="data-notes.js"></script>` 注入全局 `BUILTIN_NOTES`——无构建多文件方案，**不是 fetch**。
 - PWA：`manifest.webmanifest` + `sw.js`（2,731 字节；离线缓存，导航网络优先、失败回退缓存；预缓存含 `index.html` / `data-notes.js` / 图标 / manifest）。
 - 持久化：主存键 `qi_workbench_v2`；凭证独立键 `qi_wb_creds` + IndexedDB 密文副本 `qi_history/creds`（设备密钥 `qi_wb_dk`）；可选 Gist 云同步（AES ENC2，Gist 1MB 截断自愈）。
 - CSP：`form-action 'none'` 已补；`script-src`/`style-src` 保留 `unsafe-inline`（本期刻意不收紧，避免白屏）。
@@ -20,11 +20,11 @@
 ## 3. 文件结构
 ```
 workbench/
-├── index.html            # 核心逻辑（约 463KB，改这里）
-├── data-notes.js         # 内置 AI 笔记（约 249KB），<script src> 注入 BUILTIN_NOTES
-├── sw.js                 # Service Worker，仅做版本/缓存控制
+├── index.html            # 核心逻辑（478,877 字节，改这里）
+├── data-notes.js         # 内置 AI 笔记（255,119 字节），<script src> 注入 BUILTIN_NOTES
+├── sw.js                 # Service Worker，仅做版本/缓存控制（2,731 字节）
 ├── manifest.webmanifest  # PWA 清单
-├── smoke.cjs             # 固化冒烟测试（约 155KB，node 跑，改完必跑，当前 688 项断言）
+├── smoke.cjs             # 固化冒烟测试（181,264 字节，node 跑，改完必跑，当前 717 项断言）
 ├── icon.svg / *.png      # 图标（含 maskable）
 ├── .nojekyll             # 禁用 Jekyll
 ├── README.md / README-en.md / START.md / Experience.md / Preferences.md / HANDOFF.md / schema.md
@@ -39,14 +39,14 @@ workbench/
 - **手机云端沙箱没有本机 SSH key**：云端改码须用 HTTPS + fine-grained PAT（仅给 `workbench` 仓库 Contents 写权限，短期有效，用完撤销）。PAT 在任务对话里单独提供，禁止写进公开仓库或提交历史。
 - 每次改完 `index.html` / `data-notes.js` / `sw.js` 必须：
   1. **动手前先 `git fetch` + 核验 `origin/main` 与基线一致（见 §10 第 0 条强制门禁），网络异常就停**；
-  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v127`，否则用户看不到更新）；
-  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-16a`，格式 `YYYY-MM-DD[a-z]`）；
-  4. 跑 `node smoke.cjs` 全绿（当前 688 项）再推；
+  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v135`，否则用户看不到更新）；
+  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-26a`，格式 `YYYY-MM-DD[a-z]`）；
+  4. 跑 `node smoke.cjs` 全绿（当前 717 项）再推；
   5. 更新本手册顶部版本号。
 
 ## 5. 测试
-- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 688 项断言，全绿才准推。**
-- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=127`；另有 P4 静态锁硬编码当前版本号 `2026-12-16a` / `qi-workbench-v127`，发版时随这两处同步改）。
+- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 717 项断言，全绿才准推。**
+- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=135`；另有 P4 静态锁硬编码当前版本号 `2026-12-26a` / `qi-workbench-v135`，发版时随这两处同步改）。
 - 单文件无构建兜底，一个语法错误整页白屏，靠 smoke 兜底。
 
 ## 6. 数据模型与关键约定
@@ -57,8 +57,9 @@ workbench/
 
 - **生病记录（v2026-12-16a）**：独立事件型页面 `sick`（侧边栏🤒，不进 `MODULES`，不参与每日待办/提醒/打卡率）。数据存顶层 `state.sickRecords[]`，条目 `{id, ds, name, level:'轻|中|重', meds, end, note, ts}`——`end` 空=进行中，`sickDays` 含首尾算持续天数，`sickStats` 给累计/本月/未痊愈/平均天数。`saveSick`/`deleteSick` 即点即存带 ts；`load` 缺字段兜底空数组；`mergeState` 按 id 并集 + ts last-write-wins（已登记进 `MERGE_EXPLICIT`）；设置页 CSV 分支 `mod==='sick'`。自由文本走 `escapeHtml`。
 - **面试状态口径统一（v2026-12-16a）**：新增 `ivState(iv,td)` 作为唯一状态判定，返回 `cancelled/done/overdue/today/upcoming`——`date<今天 且非终态` 判为 `overdue`（徽章「已过期 · 待确认」、class `overdue`），修复此前过期记录徽章仍显示「待面试」且拿不到「标记完成」按钮的 bug。`ivStatusBadge`/`ivCardClass`/`interviewCardHtml` 均改调 `ivState`，终态优先于日期。过期卡片保持 3 按钮：编辑 / 标记完成 / 删除（去掉取消）；未过期卡与终态卡按钮不变。
+- **运动打卡与补记（v2026-12-26a）**：12-25b 已删除训练计划卡片与训练完成/不训练按钮，本版在体重管理「🏃 运动」卡片新增「训练打卡（标记今日有运动）」与「🗓️ 补记运动打卡」入口，面向居家锻炼统计，**与历史训练打卡合并写入既有 `trainDone`**（零新字段、零迁移，`mergeState` 沿用日期 `ts` LWW）。新增 `trainDoneOf(r)` / `setTrainDoneOn(ds,on)`（拒绝未来日期）/ `openExMakeup` / `doExMakeup` / `doExBatch` / `batchExDone(sv,ev)`（批量仅 ≤ 昨天、只补未打卡、不覆盖已有）；`toggleTrainDone` 改转调指定日期版、toast 改为运动打卡语义且不再 `delete t.dietMode`（消除对早餐套用方案的副作用）。「训练打卡周视图」图例改为绿=当天有运动（含居家锻炼与历史训练打卡）；`mana-train` / `mana-exercise` CSV 表头「训练完成」统一为「有运动/训练打卡」，零列数变化、仅打卡无明细日仍可导出。smoke 711→717（T34 行为级 + 静态断言），SW v134→v135，MIN_SW 135。
 
-## 7. 本周功能变更（2026-11-03 ~ 12-16，按时间）
+## 7. 本周功能变更（2026-11-03 ~ 12-26，按时间）
 | 日期 | 版本 | 变更摘要 |
 |---|---|---|
 | 11-03 | 11-03a | 按饮食指南&训练计划更新体重模块（工作日 1760kcal/101g + 每周课表） |
@@ -88,6 +89,7 @@ workbench/
 | 12-03 | 12-03b | **晚餐两档合并（文档 15:58 微调）**：两档合计改单值 ≈1770/≈101g、≈1530/≈90g；晚餐不再分档，训练日与休息日同为 19:00 · ≈490 ·「饭减半、肉正常（照点单对照），汤不喝」；note 改「两档只有加餐不同」，点单提示收回单句「饭减半，肉正常」；掌心蛋白晚间口径 1+→1，1 掌心补「一个掌心大小、约 1cm 厚」与「不够添半个掌心，不用秤」。早餐 / 午餐 / 加餐文案与热量、19:00 时间、点单四行数值、三个折叠区、weekend 块、早餐套用数据零改动。smoke 628→629，SW v123 |
 | 12-04 | 12-04c | **雅思补打卡 + parts 映射 + CSV 四科列 + 精简菜单**（补记，基线提交 `0419769`）：新增雅思历史补打卡（`openIeltsMakeup` / `batchIeltsMakeup`，只补≤昨天），按 `IELTS_MENU[].tag` 同步写 `parts` 四科；修 `r.done` 与 menu 口径分叉（新增 `migrateIeltsDoneFlags` 在 load + mergeState 幂等重算）；CSV 导出听/说/读/写四科列、菜单项映射中文名并区分分配/已打卡。本版实测 smoke 653 项、SW v126（此前文档停在 12-03b/v123，本次据云端 HEAD 补齐；具体断言增量未在旧记录留痕） |
 | 12-16 | 12-16a | **新增生病记录模块 + 修复过期面试状态口径**：①生病记录独立页 `sick`（侧边栏🤒，不进 `MODULES`）：顶层 `sickRecords[]` 条目 `{id,ds,name,level,meds,end,note,ts}`，`sickStats` 四项统计、`sickDays` 含首尾算持续天数，新增/编辑/删除即点即存带 ts，日期校验（不晚于今天、痊愈日不早于生病日），XSS 转义，`load` 兜底 + `mergeState` 按 id/ts LWW（`MERGE_EXPLICIT` 登记），设置页 CSV 分支 `sick`；②修复面试「时间过了仍显示待面试、无标记完成按钮」：`ivState` 统一状态判定（过期→overdue，终态优先），`ivStatusBadge`/`ivCardClass`/`interviewCardHtml` 改调之，过期卡徽章「已过期 · 待确认」+ 保留 3 按钮（编辑/标记完成/删除，去掉取消），未过期与终态卡零回归；新增 2 条 overdue CSS。smoke 653→688（+35：T27 面试13条 + T28 生病14条 + 静态断言与 P4 版本锁），SW v126→v127，MIN_SW 123→127 |
+| 12-26 | 12-26a | **运动模块新增训练打卡与补记（居家锻炼，与历史训练打卡合并）**：「🏃 运动」卡片新增「训练打卡（标记今日有运动）」与「🗓️ 补记运动打卡」（单日补/撤销 + 区间批量补，拒绝未来日期、只补未打卡），统一写既有 `trainDone` 字段，与 12-25b 精简前的历史训练打卡合并统计；`toggleTrainDone` 转调 `setTrainDoneOn` 且不再清 `dietMode`；「训练打卡周视图」图例改为合并口径；`mana-train` / `mana-exercise` CSV 列名统一为「有运动/训练打卡」（零列数变化，仅打卡无明细日可导出）。smoke 711→717（T34 行为级 5 条 + 入口静态 1 条），SW v134→v135，MIN_SW 135。期间 12-25a~e（云端 HEAD `c236f24`）：训练计划/饮食指南/晚餐统计精简、放纵额度补原因与 CSV 存档、AI 每日补位与补打卡 |
 
 ## 8. 用户偏好与约定（长期记忆）
 - 身份：IT 软件项目经理，转型 **AI PM**。术语库 / 学习计划 / 书单围绕此。
@@ -131,7 +133,7 @@ workbench/
    ```
    - **11-26 事故**：云端沙箱跨天沿用了旧工作副本（停在 11-18c），没核验就开发 + 走 API 推送，把上午的 4 个提交（11-24a/b、11-26a/b）**静默覆盖**，线上从 v11-26b 倒退到 v18d。所有历史都在、已恢复，但教训是：**拉 → 改 → 推 的顺序不能只写进文档，必须在推送前再核一次**。
    - ⚠️ **API 通道不提供保护**：`deploy-api.cjs` 只用远端 HEAD 当 parent 上传本地文件内容，**没有本地/远端 HEAD 比对**（下方第 8 条旧描述"脚本已内置比对"是错的，已更正）。走 API 时上面的人工核验就是唯一防线。
-1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v127 / 688 项），否则用户看不到更新。
+1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v135 / 717 项），否则用户看不到更新。
 2. **改前必须先拉最新代码（云端改过之后尤其重要）**——本机不是权威副本，云端任务 push 后本地就是旧的。顺序固定 **拉 → 改 → 推**。
    - 拉取要重试（`git fetch` 本身也会抖）：`for i in 1 2 3 4 5; do git fetch origin && break; sleep 3; done` → `git reset --hard origin/main`。
    - ⚠️ **`git reset --mixed` 只移动 HEAD，不更新工作区**。本地真落后时（云端有新提交），mixed 之后工作区仍是旧文件、`git status` 会显示若干 `M`。此时若接着改并推送，就等于用旧代码覆盖云端。**11-18 实测**：本地落后 3 个提交（云端 18a/b/c），mixed 后 `index.html` 仍停在 `v2026-11-17a`，与 HEAD 差 169 行、`smoke.cjs` 差 155 行。判定：reset 后立刻 `grep APP_VERSION index.html` 和 `grep CACHE sw.js`，与新 HEAD 不符就再补 `git reset --hard origin/main`（本地确有未提交改动时先 `git stash`）。

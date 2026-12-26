@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 127;
+  const MIN_SW = 135;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -530,10 +530,10 @@ if(htmlJs){
   else bad('活动系数下拉缺少 1.40 推荐档');
   // v2026-10-14c：运动消耗可导出（原「训练打卡」表只有布尔值 + 过滤条件会丢掉未打卡但有运动的天）
   const exportTokens = [
-    ["rows.push(['日期', '训练完成', '标记不训练', '运动明细', '运动消耗(kcal)'])", '训练打卡表补上运动明细与消耗'],
+    ["rows.push(['日期', '有运动/训练打卡', '标记不训练', '运动明细', '运动消耗(kcal)'])", '训练打卡表补上运动明细与消耗，列名统一为有运动/训练打卡'],
     ['if(!r.trainDone && !r.trainSkip && !exs.length) return;', '过滤条件放宽：有运动明细也算有效行'],
     ["} else if(mod === 'mana-exercise'){", '新增运动消耗明细导出分支'],
-    ["rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '组数', '次数', '重量(kg)', '当日合计(kcal)', '训练完成', '标记不训练'])", '明细表表头（含力量明细三列）'],
+    ["rows.push(['日期', '运动项目', '时长(分钟)', 'MET', '消耗(kcal)', '组数', '次数', '重量(kg)', '当日合计(kcal)', '有运动/训练打卡', '标记不训练'])", '明细表表头（含力量明细三列）'],
     ["showCSVModal('exercise-' + td + '.csv'", '明细表文件名 exercise-*.csv'],
   ];
   for(const [token, desc] of exportTokens){
@@ -1709,8 +1709,61 @@ if(htmlJs){
   globalThis.__AIV2=V;
 })(); }catch(e){ globalThis.__AIV2ERR=e.name+': '+e.message; }
 `;
+  // ===== 运动打卡（v2026-12-26a）：居家锻炼统计 + 补卡 + 与历史训练打卡合并口径 =====
+  const exCheckinScript = `
+;globalThis.__EXERR=null;
+;try{ (function(){
+  const R={};
+  state=defaultState();
+  const td=today(), yd=addDays(td,-1), fut=addDays(td,1);
+  const blank=()=>({done:false,trainDone:false,weight:null,bodyFat:null,bmi:null,bmr:null,exercises:[],meals:{breakfast:[],lunch:[],snack:[],dinner:[]},note:''});
+  // 1) 今日打卡 / 撤销：写 trainDone 与 ts，不动 dietMode / 运动 / 饮食
+  state.modules.mana.records[td]=Object.assign(blank(),{dietMode:'rest'});
+  const before=JSON.stringify(state.modules.mana.records[td].meals);
+  toggleTrainDone();
+  R.on=trainDoneOf(rec('mana')[td]);
+  R.ts=typeof rec('mana')[td].ts==='number';
+  R.keepDiet=state.modules.mana.records[td].dietMode==='rest';
+  R.keepMeals=JSON.stringify(state.modules.mana.records[td].meals)===before;
+  toggleTrainDone();
+  R.off=rec('mana')[td].trainDone===false;
+  // 2) 指定日期补记 / 撤销 + 未来日期拒绝
+  R.setYd=setTrainDoneOn(yd,true)===true && trainDoneOf(rec('mana')[yd]);
+  R.futureReject=setTrainDoneOn(fut,true)===false && !rec('mana')[fut];
+  R.unsetYd=setTrainDoneOn(yd,false)===true && rec('mana')[yd].trainDone===false;
+  // 3) 批量补：只补未打卡、拒绝未来 / 颠倒 / 缺日期 / 全已打
+  const a=addDays(yd,-1), b=yd;
+  state.modules.mana.records[b]=Object.assign(blank(),{trainDone:true});
+  R.batchN=batchExDone(a,b);
+  R.batchA=trainDoneOf(rec('mana')[a]);
+  R.batchBkeep=trainDoneOf(rec('mana')[b]);
+  R.batchFuture=batchExDone(a,td)===0;
+  R.batchAllDone=batchExDone(a,b)===0;
+  R.batchReverse=batchExDone(b,a)===0;
+  R.batchNoDate=batchExDone('','')===0;
+  // 4) 周视图合并口径 + 老记录无字段按未打卡
+  R.weekOn=weekGridHtml(ds=>{ const r=rec('mana')[ds]; if(r&&r.trainDone) return 'on'; if(r&&r.trainSkip) return 'skip'; return false; },4).includes('on');
+  R.legacy=trainDoneOf({done:true,weight:60})===false;
+  // 5) CSV：列名与「仅打卡无明细」导出
+  const csvOut=[]; const _show=showCSVModal;
+  showCSVModal=(name,txt)=>{ csvOut.push(txt); };
+  exportModuleCSV('mana-train');
+  showCSVModal=_show;
+  const lines=(csvOut[0]||'').split('\\r\\n');
+  R.csvHeader=lines[0]||'';
+  R.csvHasA=lines.some(l=>l.startsWith(a+','));
+  R.csvHasOn=R.csvHeader.includes('有运动/训练打卡');
+  // 6) mergeState 按 ts LWW 同步打卡
+  state=defaultState();
+  const y3=addDays(today(),-3);
+  state.modules.mana.records[y3]=Object.assign(blank(),{ts:100});
+  mergeState({modules:{mana:{records:{[y3]:Object.assign(blank(),{trainDone:true,ts:200})}}}});
+  R.merge=trainDoneOf(state.modules.mana.records[y3]);
+  globalThis.__EX=R;
+})(); }catch(e){ globalThis.__EXERR=e.name+': '+e.message; }
+`;
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script, ctx, {filename:'index.html', timeout:15000});
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2329,6 +2382,30 @@ if(htmlJs){
     }
   }
 
+  // ===== T34：运动打卡 + 补记 + 合并口径（v2026-12-26a）=====
+  if(ctx.__EXERR) bad('运动打卡校验脚本异常', ctx.__EXERR);
+  const E=ctx.__EX||{};
+  {
+    const rawEx=fs.readFileSync(htmlPath,'utf8');
+    if(rawEx.includes('function setTrainDoneOn') && rawEx.includes('function openExMakeup')
+       && rawEx.includes('function batchExDone') && rawEx.includes('🗓️ 补记运动打卡')
+       && rawEx.includes('🏃 训练打卡（标记今日有运动）')
+       && rawEx.includes('绿=当天有运动（含居家锻炼与历史训练打卡）'))
+      ok('T34 运动卡片打卡/补记入口与周视图合并图例齐备');
+    else bad('T34 运动卡片入口或周视图图例缺失');
+  }
+  if(E.on && E.ts && E.keepDiet && E.keepMeals && E.off) ok('T34 今日打卡/撤销写 trainDone 与 ts，不动饮食模式/运动/饮食明细');
+  else bad('T34 今日打卡口径异常', JSON.stringify(E));
+  if(E.setYd && E.futureReject && E.unsetYd) ok('T34 指定日期补记/撤销与未来日期拒绝');
+  else bad('T34 指定日期补记异常', JSON.stringify(E));
+  if(E.batchN===1 && E.batchA && E.batchBkeep && E.batchFuture && E.batchAllDone && E.batchReverse && E.batchNoDate)
+    ok('T34 批量补只补未打卡，校验未来/颠倒/缺日期/全已打');
+  else bad('T34 批量补异常', JSON.stringify(E));
+  if(E.weekOn && E.legacy && E.merge) ok('T34 合并口径：周视图点亮、老记录无字段按未打卡、LWW 同步');
+  else bad('T34 合并口径异常', JSON.stringify(E));
+  if(E.csvHasOn && E.csvHasA) ok('T34 CSV 含「有运动/训练打卡」列且仅打卡无明细日可导出');
+  else bad('T34 CSV 导出异常', JSON.stringify({header:E.csvHeader,hasA:E.csvHasA}));
+
   // ===== 面试过期口径修复判定（v2026-12-16a）=====
   if(ctx.__IVERR) bad('面试过期口径校验脚本异常', ctx.__IVERR);
   const IV=ctx.__IV||{};
@@ -2558,11 +2635,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-25e\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-26a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v134') ok('P4 SW 缓存名已随部署递增：v134');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v135') ok('P4 SW 缓存名已随部署递增：v135');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
