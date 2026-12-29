@@ -1289,7 +1289,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-26a';
+const APP_VERSION = '2026-12-29a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -3975,7 +3975,7 @@ function renderNotes(){
 /* ---- 每日阅读 ---- */
 function renderReading(){
   const done=isDone('reading',today());
-  const t=rec('reading')[today()]||{done:false,extra:0,note:''};
+  const t=rec('reading')[today()]||{done:false,extra:0};
   const dur=t.extra||0;
   const dots=last7('reading').map(d=>`<div class="d ${d.on?'on':''} ${d.today?'today':''}"></div>`).join('');
   const books=state.readingBooks.map((b,i)=>{
@@ -4027,7 +4027,6 @@ function renderReading(){
         <input id="readingMin" type="number" placeholder="阅读时长(分钟)" value="${dur?dur:''}"/>
         <button class="mini accent" onclick="saveReading()">${done?'更新':'完成打卡'}</button>
       </div>
-      <input id="readingNote" class="full" placeholder="读了什么 / 一句话感想（可选）" value="${t.note?escapeAttr(t.note):''}" style="margin-top:8px"/>
       <button class="btn ${done?'ghost':'primary'} w100" onclick="toggleDone('reading')" style="margin-top:10px">${done?'✏️ 取消今日完成':'✅ 标记今日完成'}</button>
       <p class="hint">${done?'📖 已打卡！记得去微信读书领今日书币':'打卡前会先让你填「读到第几页」，月度统计与导出都以此为准 📈'}</p>
     </div>
@@ -4047,18 +4046,16 @@ function readingHistoryHtml(){
 }
 function saveReading(){
   const v=document.getElementById('readingMin').value.trim();
-  const note=(document.getElementById('readingNote')?document.getElementById('readingNote').value:'').trim();
   if(v && (Number(v)<1 || Number(v)>1440)){ toast('阅读时长请填 1–1440 分钟'); return; }
   const goal=state.settings.readGoal||5;
-  const t=rec('reading')[today()]||{done:false,note:''};
-  t.note=note;
+  const t=rec('reading')[today()]||{done:false};
   if(v){
     const m=Number(v);
     if(m>=goal){ t.extra=m; rec('reading')[today()]=t; readingComplete(m); return; }
     t.extra=m; t.done=false; rec('reading')[today()]=t; save(); renderReading();
     toast('已记录 '+m+' 分钟，再读 '+(goal-m)+' 分钟即可打卡 📖'); return;
   }
-  t.extra=t.extra||0; rec('reading')[today()]=t; save(); renderReading(); toast('已保存笔记 📖');
+  t.extra=t.extra||0; rec('reading')[today()]=t; save(); renderReading(); toast('已记录今日阅读 📖');
 }
 
 /* ===================== 阅读激励（微目标 / 一键打卡 / 奖励 / 成就） ===================== */
@@ -4112,7 +4109,7 @@ function readingComplete(minutes){
   }
   const goal=state.settings.readGoal||5;
   const mins=Math.max(minutes||0,goal);
-  const t=rec('reading')[today()]||{done:false,note:''};
+  const t=rec('reading')[today()]||{done:false};
   t.done=true; t.extra=mins;
   const isFirst = !t.awarded;
   const newAch = isFirst ? readingCheckAch() : [];
@@ -4267,13 +4264,13 @@ function readingFinishedHtml(){
 }
 function readingNotesTimelineHtml(){
   const notes=Object.keys(rec('reading')).filter(d=>rec('reading')[d]&&rec('reading')[d].note).sort((a,b)=>b.localeCompare(a));
-  if(!notes.length) return '<div class="secttitle">📝 我的读书卡片</div><p class="hint">每次打卡写的「一句话感想」都会沉淀成卡片，可随时回来翻。</p>';
+  if(!notes.length) return '<div class="secttitle">📝 我的读书卡片</div><p class="hint">历史打卡写下的感想会保留在这里；现在统一在下方「一句话产出」记录。</p>';
   const body=notes.map(d=>{ const r=rec('reading')[d]; return `<div class="note-card"><div class="nc-date">${d}</div><div class="nc-body">${escapeHtml(r.note)}</div></div>`; }).join('');
   return `<div class="secttitle">📝 我的读书卡片（${notes.length}）<button class="mini line" onclick="readingNoteReview()">🎲 随机回顾 3 张</button></div><div class="note-timeline">${body}</div>`;
 }
 function readingNoteReview(){
   const notes=Object.keys(rec('reading')).filter(d=>rec('reading')[d]&&rec('reading')[d].note).map(d=>({d,note:rec('reading')[d].note}));
-  if(!notes.length){ toast('还没有读书笔记哦，先去打卡写感想吧'); return; }
+  if(!notes.length){ toast('还没有历史读书卡片'); return; }
   const pick=[], pool=[...notes];
   while(pick.length<Math.min(3,pool.length)&&pool.length){ pick.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]); }
   document.getElementById('sheet').innerHTML=`<h3>🎲 随机读书卡片 · 3 张回顾</h3><div class="note-timeline">${pick.map(x=>`<div class="note-card"><div class="nc-date">${x.d}</div><div class="nc-body">${escapeHtml(x.note)}</div></div>`).join('')}</div><button class="btn primary w100" onclick="closeSheet()">收起</button>`;
@@ -5989,7 +5986,7 @@ function addLightMeal(){
 /* ---- 标记完成 ---- */
 function toggleDone(key){
   if(key==='reading'){
-    const r=rec(key)[today()]||{done:false,note:''};
+    const r=rec(key)[today()]||{done:false};
     if(!r.done){ readingComplete(Math.max((r.extra||0),(state.settings.readGoal||5))); return; }
     r.done=false; r.ts=Date.now(); rec(key)[today()]=r; save(); render(); toast('已取消今日阅读完成'); return;
   }
