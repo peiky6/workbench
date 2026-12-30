@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 138;
+  const MIN_SW = 139;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1855,8 +1855,71 @@ if(htmlJs){
   globalThis.__T37=R;
 })(); }catch(e){ globalThis.__T37ERR=e.name+': '+e.message; }
 `;
+  // ===== O1/O2/O3 行为级（v2026-12-30c）：每日打卡完读判定 + 单弹窗 + 月报汇总同口径 =====
+  const t38Script = `
+;globalThis.__T38ERR=null;
+;try{ (function(){
+  const R={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script, ctx, {filename:'index.html', timeout:15000});
+    state=defaultState();
+    state.readingBooks=[
+      {name:'打卡读完书',total:100,current:80,finished:false,finishedDate:''},
+      {name:'在读书',total:300,current:120,finished:false,finishedDate:''}
+    ];
+    state.readingFinished=[]; state.readPages={}; state.readDaily={};
+    const nodes={};
+    document.getElementById=function(id){ if(!nodes[id]) nodes[id]={value:''}; return nodes[id]; };
+    const osave=save, oclose=closeSheet, otoast=toast, oceleb=readingCelebrate, ofinish=readingFinishCelebrate, orender=render;
+    let celebCalls=0, finishCalls=0, lastFins=null;
+    save=function(){}; closeSheet=function(){}; toast=function(){}; render=function(){};
+    readingCelebrate=function(mins,ach,fins){ celebCalls++; lastFins=fins; };
+    readingFinishCelebrate=function(){ finishCalls++; };
+    try{
+      nodes.rdp0={value:'100'}; nodes.rdp1={value:'130'};
+      submitPageProgress();
+      R.b0=Object.assign({},state.readingBooks[0]);
+      R.shelf=(state.readingFinished||[]).map(x=>x.name);
+      R.celebCalls=celebCalls; R.finishCalls=finishCalls; R.lastFins=lastFins;
+      nodes.rdp0={value:'100'}; nodes.rdp1={value:'130'};
+      submitPageProgress();
+      R.againCalls=celebCalls; R.againFinishCalls=finishCalls; R.againDate=state.readingBooks[0].finishedDate;
+      nodes.rdp0={value:'80'};
+      submitPageProgress();
+      R.rollbackFinished=state.readingBooks[0].finished;
+      R.rollbackShelf=(state.readingFinished||[]).map(x=>x.name);
+      state.readingBooks[0].current=80; state.readingBooks[0].finished=false;
+      state.readingBooks[0].finishedDate=''; state.readingFinished=[];
+      nodes.rdp0={value:'100'}; nodes.rdp1={value:'130'};
+      _pendingReadAction=function(){ readingComplete(10); };
+      celebCalls=0; finishCalls=0; lastFins=null;
+      submitPageProgress();
+      R.actionCelebCalls=celebCalls; R.actionFinishCalls=finishCalls; R.actionFins=lastFins;
+      R.done=rec('reading')[today()].done;
+    }finally{
+      save=osave; closeSheet=oclose; toast=otoast;
+      readingCelebrate=oceleb; readingFinishCelebrate=ofinish; render=orender;
+      _pendingReadAction=null; _pendingFinishBooks=[];
+    }
+    state=defaultState();
+    state.readingBooks=[
+      {name:'深奥的简洁',total:300,current:300,finished:true,finishedDate:'2026-10-30'},
+      {name:'生活的代价',total:260,current:260,finished:true,finishedDate:'2026-11-27'},
+      {name:'爱弥儿',total:400,current:220,finished:false,finishedDate:''}
+    ];
+    state.readingFinished=[
+      {name:'深奥的简洁',finishedDate:'2026-10-30',total:300},
+      {name:'生活的代价',finishedDate:'2026-11-27',total:260}
+    ];
+    state.readPages={'2026-12':{bookStart:{'爱弥儿':200},bookEnd:{'爱弥儿':220,'深奥的简洁':300,'生活的代价':260}}};
+    state.readDaily={};
+    const mp=computeMonthPages('2026-12');
+    R.o3={startV:mp.startV,endV:mp.endV,pages:mp.pages,startKeys:Object.keys(mp.start),endKeys:Object.keys(mp.end)};
+  }catch(e){ R.err=e.name+': '+e.message; }
+  globalThis.__T38=R;
+})(); }catch(e){ globalThis.__T38ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script + t38Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2220,6 +2283,35 @@ if(htmlJs){
     else bad('R7 全隐藏空态异常', all.slice(all.indexOf('阅读页数'), all.indexOf('阅读页数')+500));
     if(R7.errSafe===0 && R7.errRender>0) ok('R7 readingFinished/readingBooks 为 null 时安全降级');
     else bad('R7 异常输入未降级', JSON.stringify({safe:R7.errSafe,len:R7.errRender}));
+  }
+
+  // ===== O1/O2/O3 行为级判定（v2026-12-30c）=====
+  if(ctx.__T38ERR) bad('O1/O2/O3 脚本执行异常', ctx.__T38ERR);
+  const R8=ctx.__T38||{};
+  if(R8.err) bad('O1/O2/O3 行为级异常', R8.err);
+  else {
+    const b0=R8.b0||{}, o3=R8.o3||{};
+    if(b0.finished===true && /^\d{4}-\d{2}-\d{2}$/.test(String(b0.finishedDate||''))
+       && R8.shelf && R8.shelf.includes('打卡读完书'))
+      ok('O1 每日打卡填满页数自动写 finished / finishedDate 并进已读书架');
+    else bad('O1 打卡完读未落库', JSON.stringify({b0:b0,shelf:R8.shelf}));
+    if(R8.celebCalls===0 && R8.finishCalls===1)
+      ok('O2 无待执行打卡动作时仅单弹窗提示完读，不叠第二层');
+    else bad('O2 完读弹窗叠加或缺失', JSON.stringify({c:R8.celebCalls,f:R8.finishCalls,fin:R8.lastFins}));
+    if(R8.againCalls===0 && R8.againFinishCalls===1 && R8.againDate===b0.finishedDate)
+      ok('O1 已完读书再打卡不重复提示且保留原 finishedDate');
+    else bad('O1 重复完读提示或日期被改', JSON.stringify({c:R8.againCalls,f:R8.againFinishCalls,date:R8.againDate}));
+    if(R8.rollbackFinished===false && R8.rollbackShelf && !R8.rollbackShelf.includes('打卡读完书'))
+      ok('O1 页数回退自动撤销完读并移出已读书架');
+    else bad('O1 回退未撤销完读', JSON.stringify({f:R8.rollbackFinished,s:R8.rollbackShelf}));
+    if(R8.actionCelebCalls===1 && R8.actionFinishCalls===0 && R8.actionFins && R8.actionFins[0]==='打卡读完书'
+       && R8.done===true)
+      ok('O2 打卡流程合并单弹窗且不丢打卡状态');
+    else bad('O2 打卡流程庆祝异常', JSON.stringify({c:R8.actionCelebCalls,f:R8.actionFinishCalls,fin:R8.actionFins,done:R8.done}));
+    if(o3.startV===200 && o3.endV===220 && o3.pages===20
+       && o3.startKeys.length===1 && o3.endKeys.length===1)
+      ok('O3 月报汇总与明细同口径：+20 页，已读完书存量页数不再混入');
+    else bad('O3 汇总仍混入已读完书', JSON.stringify(o3));
   }
 
   // ===== 饮食录入行为级判定：数字带重量/容积单位绝不乘份数（v2026-11-18a） =====
@@ -2792,11 +2884,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-30b\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-30c\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v138') ok('P4 SW 缓存名已随部署递增：v138');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v139') ok('P4 SW 缓存名已随部署递增：v139');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -2910,10 +3002,23 @@ if(htmlJs){
   const rawHtml=fs.readFileSync(htmlPath,'utf8');
   for(const [t,d] of [
     ['function booksFinishedBeforeMonth(ym)','月报已读完书目过滤函数'],
-    ['const doneBefore = booksFinishedBeforeMonth(ym);','各书目明细按已读完成月份过滤'],
+    ['const hiddenBookN = mp.hiddenBookN||0;','各书目明细与汇总同口径并保留隐藏数量'],
     ['已隐藏 ${hiddenBookN} 本在所选月份之前读完的书目','隐藏数量提示文案']
   ]){
     if(rawHtml.includes(t)) ok('R7 静态：'+d); else bad('R7 静态缺失：'+d);
+  }
+})();
+
+// ===== O1/O2/O3 静态锁（v2026-12-30c）=====
+(function o1o3StaticChecks(){
+  const rawHtml=fs.readFileSync(htmlPath,'utf8');
+  for(const [t,d] of [
+    ['function syncBookFinish(b,i)','统一完读判定函数'],
+    ['if(syncBookFinish(b,i) && !was) finishedNow.push(bookKey(b,i));','每日打卡补完读判定'],
+    ['const done=new Set(booksFinishedBeforeMonth(ym));','月报汇总按已读完过滤'],
+    ['📚 本次读完《','完读并入打卡庆祝弹窗']
+  ]){
+    if(rawHtml.includes(t)) ok('O1/O3 静态：'+d); else bad('O1/O3 静态缺失：'+d);
   }
 })();
 

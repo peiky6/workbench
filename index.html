@@ -1238,10 +1238,16 @@ function computeMonthPages(ym){
   const rp=state.readPages[ym]||{}, rpPrev=state.readPages[prevMonthKey(ym)]||{};
   const start=rp.bookStart||(rpPrev.bookEnd?Object.assign({},rpPrev.bookEnd):null);
   const end=deriveBookEnd(ym);
-  const startV=bookSum(start);
-  const endV=(startV!=null&&Object.keys(end).length)?bookSum(end):(startV!=null?startV:null);
+  // 汇总与「各书目」明细同口径：同时排除在 ym 之前已读完的书，避免旧存量页数混入本月增量
+  const done=new Set(booksFinishedBeforeMonth(ym));
+  const startF=start?Object.fromEntries(Object.entries(start).filter(([k])=>!done.has(k))):null;
+  const endF=Object.fromEntries(Object.entries(end).filter(([k])=>!done.has(k)));
+  const startV=bookSum(startF);
+  const endV=(startV!=null&&Object.keys(endF).length)?bookSum(endF):(startV!=null?startV:null);
   const pages=(startV!=null&&endV!=null)?(endV-startV):null;   // 不夹 0：负值走「修正基准」提示
-  return { start, end, startV, endV, pages, abnormal:(pages!=null&&pages<0) };
+  const rawKeys=Array.from(new Set([].concat(Object.keys(start||{}),Object.keys(end||{}))));
+  const hiddenBookN=rawKeys.filter(k=>done.has(k)).length;
+  return { start:startF, end:endF, startV, endV, pages, abnormal:(pages!=null&&pages<0), hiddenBookN };
 }
 // 月报「各书目」明细：隐藏在所选月份之前已读完的书（已读书架 + 书单完读标记并集）
 function booksFinishedBeforeMonth(ym){
@@ -1300,7 +1306,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-30b';
+const APP_VERSION = '2026-12-30c';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2918,10 +2924,8 @@ function renderMonthly(){
     ${stat(ex.freeIntakeAvg==null?'—':ex.freeIntakeAvg+' kcal','放纵日摄入')}
   </div><p class="hint">无热量记录的日期跳过（有效 ${ex.intakeN} 天，放纵日有效 ${ex.freeIntakeN} 天）；超 3000 大卡不含 3000 整。</p>`;
   const ieltsHtml = `<div class="stats stats2">${tags.map(t=>stat(tagDays[t],t+' 打卡天数')).join('')}</div>`;
-  const allBookKeys = Array.from(new Set([].concat(Object.keys(rpStart||{}), Object.keys(rpEnd||{}))));
-  const doneBefore = booksFinishedBeforeMonth(ym);
-  const hiddenBookN = allBookKeys.filter(k=>doneBefore.has(k)).length;
-  const bookKeys = allBookKeys.filter(k=>!doneBefore.has(k));
+  const bookKeys = Array.from(new Set([].concat(Object.keys(rpStart||{}), Object.keys(rpEnd||{}))));
+  const hiddenBookN = mp.hiddenBookN||0;
   const bookRowsHtml = bookKeys.map(k=>{
     const bs = (rpStart && rpStart[k]!=null)? Number(rpStart[k]) : 0;
     const be = (rpEnd && rpEnd[k]!=null)? Number(rpEnd[k]) : bs;
@@ -4164,7 +4168,7 @@ const READ_ACH = [
   {id:'f5',    finished:5, emoji:'📚', name:'博览群书'}
 ];
 /* 打卡门禁（Q16）：今日没有「读到第几页」记录时，先弹进度 sheet，填完才允许置 done=true */
-let _pendingReadAction=null;
+let _pendingReadAction=null, _pendingFinishBooks=[];
 function requirePageProgress(action){
   const d=today();
   if(state.readDaily&&state.readDaily[d]&&state.readDaily[d].pages){ if(typeof action==='function') action(); return; }
@@ -4191,9 +4195,20 @@ function submitPageProgress(){
   });
   if(!Object.keys(pages).length){ toast('请先添加书籍'); return; }
   recordReadProgress(pages,totals);
+  const finishedNow=[];
+  (state.readingBooks||[]).forEach((b,i)=>{
+    const was=!!b.finished;
+    if(syncBookFinish(b,i) && !was) finishedNow.push(bookKey(b,i));
+  });
+  if(finishedNow.length) save();
+  _pendingFinishBooks=finishedNow;
   closeSheet();
   const fn=_pendingReadAction; _pendingReadAction=null;
   if(typeof fn==='function') fn();
+  else if(finishedNow.length){
+    const na=readingCheckAch();
+    readingFinishCelebrate(finishedNow[0], (state.readingFinished||[]).length, na);
+  }
 }
 // 完成一次阅读打卡：置 done、按目标下限、解锁成就、庆祝
 function readingComplete(minutes){
@@ -4204,14 +4219,15 @@ function readingComplete(minutes){
   }
   const goal=state.settings.readGoal||5;
   const mins=Math.max(minutes||0,goal);
+  const fins=_pendingFinishBooks||[]; _pendingFinishBooks=[];
   const t=rec('reading')[today()]||{done:false};
   t.done=true; t.extra=mins;
   const isFirst = !t.awarded;
-  const newAch = isFirst ? readingCheckAch() : [];
+  const newAch = (isFirst || fins.length) ? readingCheckAch() : [];
   t.awarded = true;
   rec('reading')[today()]=t;
   save(); render();
-  if(isFirst) readingCelebrate(mins,newAch);
+  if(isFirst || fins.length) readingCelebrate(mins,newAch,fins);
 }
 // 按「累计天数 / 连续天数 / 读完本数」解锁成就，返回本次新解锁列表（写入 state.readingAch）
 function readingCheckAch(){
@@ -4242,8 +4258,9 @@ function readingRandomCard(){
   return pool[Math.floor(Math.random()*pool.length)];
 }
 // 庆祝 overlay + confetti + 随机卡 + 成就
-function readingCelebrate(mins,newAch){
+function readingCelebrate(mins,newAch,finishBooks){
   const achHtml=(newAch&&newAch.length)?`<div class="ach-pop">🎉 解锁成就 ${newAch.map(a=>a.emoji+a.name).join(' ')}</div>`:'';
+  const fbHtml=(finishBooks&&finishBooks.length)?`<div class="ach-pop">📚 本次读完《${escapeHtml(finishBooks.join('》《'))}》</div>`:'';
   const colors=['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#c780fa'];
   const confetti=Array.from({length:16}).map((_,i)=>`<i class="cf" style="--i:${i};--c:${colors[i%colors.length]}"></i>`).join('');
   let ov=document.getElementById('readCelebrate');
@@ -4255,7 +4272,7 @@ function readingCelebrate(mins,newAch){
     <div class="celeb-emoji">🎉</div>
     <div class="celeb-title">阅读打卡成功！</div>
     <div class="celeb-sub">今日已读 ${mins} 分钟 · 已连续 ${streak('reading')} 天 💪</div>
-    ${achHtml}
+    ${achHtml}${fbHtml}
     <a class="btn primary w100" href="https://weread.qq.com/" target="_blank" rel="noopener" onclick="closeCelebrate()">📖 去微信读书领今日书币</a>
   </div>`;
   requestAnimationFrame(()=>ov.classList.add('show'));
@@ -4303,6 +4320,21 @@ function saveBookEditor(){
 function pushFinished(b){
   state.readingFinished=state.readingFinished||[];
   if(!state.readingFinished.find(x=>x.name===b.name)) state.readingFinished.push({name:b.name, finishedDate:b.finishedDate, total:b.total});
+}
+// 统一的完读判定（每日打卡与「📈 更新进度」共用）：满页自动记 finishedDate 并进已读书架，回退则撤销
+function syncBookFinish(b,i){
+  const k=bookKey(b,i), total=Number(b.total)||0, cur=Number(b.current)||0;
+  state.readingFinished=state.readingFinished||[];
+  if(total>0 && cur>=total){
+    if(!b.finishedDate) b.finishedDate=today();
+    b.finished=true;
+    if(!state.readingFinished.find(x=>x.name===k))
+      state.readingFinished.push({name:k, finishedDate:b.finishedDate, total});
+    return true;
+  }
+  b.finished=false; b.finishedDate='';
+  state.readingFinished=state.readingFinished.filter(x=>x.name!==k);
+  return false;
 }
 function openBookProgress(i){
   const b=state.readingBooks[i];
