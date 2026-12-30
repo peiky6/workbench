@@ -271,6 +271,10 @@
   .wcell.on{background:var(--accent);}
   .wcell.f{background:transparent;border:1px dashed var(--line);}
   .wcell.skip{background:repeating-linear-gradient(45deg,#b9c6d2 0 2.5px,#e8eef4 2.5px 5px);}
+  .wcell.sl-low{background:var(--warn);}
+  .wcell.sl-mid{background:var(--accent);opacity:.45;}
+  .wcell.sl-ok{background:var(--good);}
+  .wcell.sl-long{background:var(--accent);}
   .wc{font-size:11px;color:var(--good);flex:none;min-width:34px;text-align:right;}
   .wv{flex:1;text-align:center;font-size:13px;font-weight:700;}
   .qa-q{font-size:15px;font-weight:700;line-height:1.5;padding:10px 12px;background:var(--bg2);border-radius:12px;border:1.5px solid var(--line);}
@@ -1306,7 +1310,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-30c';
+const APP_VERSION = '2026-12-30d';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -1367,6 +1371,45 @@ function weekGridHtml(getDone, weeks){
     rows.push(`<div class="wrow"><span class="wl">${label}</span>${cells.join('')}<span class="wc">${cnt} 天</span></div>`);
   }
   return `<div class="wgrid">${rows.join('')}</div>`;
+}
+// 睡眠时长周视图（近 N 周）：与训练打卡周视图同骨架，格子按小时档位着色（零新字段，读 mana.sleepDur）
+function sleepWeeksHtml(weeks){
+  const td=new Date(), dow=(td.getDay()+6)%7;
+  const curStart=new Date(td); curStart.setDate(td.getDate()-dow);
+  const rows=[], allVals=[];
+  for(let w=weeks-1; w>=0; w--){
+    const start=new Date(curStart); start.setDate(curStart.getDate()-w*7);
+    const vals=[], cells=[];
+    for(let i=0;i<7;i++){
+      const d=new Date(start); d.setDate(start.getDate()+i);
+      const ds=fmt(d), future=d>td;
+      const r=future?null:rec('mana')[ds];
+      const raw=(r&&r.sleepDur!=null&&r.sleepDur!=='')?Number(r.sleepDur):NaN;
+      const v=(isFinite(raw)&&raw>0&&raw<=24)?raw:null;
+      if(v!=null){ vals.push(v); allVals.push(v); }
+      let cls='', tip='';
+      if(future){ cls='f'; }
+      else if(v!=null){
+        cls=v<6?'sl-low':(v<7?'sl-mid':(v<=9?'sl-ok':'sl-long'));
+        tip=' · '+v+' 小时';
+      }
+      cells.push(`<span class="wcell ${cls}" title="${ds}${tip}"></span>`);
+    }
+    const avg=vals.length?(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1):null;
+    const label=(w===0)?'本周':((start.getMonth()+1)+'/'+start.getDate());
+    rows.push(`<div class="wrow"><span class="wl">${label}</span>${cells.join('')}<span class="wc">${avg!=null?(avg+'h'):'—'}</span></div>`);
+  }
+  const allAvg=allVals.length?(allVals.reduce((a,b)=>a+b,0)/allVals.length).toFixed(1):null;
+  const shortN=allVals.filter(v=>v<7).length;
+  const summary=allAvg!=null
+    ? `近 ${weeks} 周平均 <b>${allAvg} 小时</b>（${allVals.length} 天有记录）${shortN?(' · 不足 7 小时 '+shortN+' 天'):''}`
+    : '暂无睡眠时长记录，在上方「记录今日身体指标」填写后即可显示';
+  return `<div class="dcard">
+    <div class="ltitle">😴 睡眠时长周视图（近 ${weeks} 周）<span style="margin-left:auto;font-size:12px;color:var(--sub)">${allAvg!=null?(allAvg+' 小时 · '+allVals.length+' 天'):'暂无记录'}</span></div>
+    <p class="hint" style="margin:2px 0 6px">${summary}</p>
+    <div class="wgrid">${rows.join('')}</div>
+    <p class="hint">橙 &lt;6h · 浅蓝 6–7h · 绿 7–9h · 蓝 ≥9h；无记录日跳过，不按 0 算。睡眠在上方「记录今日身体指标」填写。</p>
+  </div>`;
 }
 /* 周均体重视图已移除（v2026-11-12d）：与 7 日均口径重复且可能方向相反；
    训练出勤格子保留在「训练打卡周视图」，由 weekGridHtml 提供。 */
@@ -5641,6 +5684,7 @@ function renderMana(){
       ${weekGridHtml(ds=>{ const r=rec('mana')[ds]; if(r&&r.trainDone) return 'on'; if(r&&r.trainSkip) return 'skip'; return false; }, 4)}
       <p class="hint">每格=一天（周一~周日），绿=当天有运动（含居家锻炼与历史训练打卡）；斜线灰=历史标记不训练；空白=未打卡；今天之后为虚线占位。</p>
     </div>
+    ${sleepWeeksHtml(4)}
     ${hist}`;
 }
 function showBarTip(ev,label,val){

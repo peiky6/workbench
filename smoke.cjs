@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 139;
+  const MIN_SW = 140;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1918,8 +1918,33 @@ if(htmlJs){
   globalThis.__T38=R;
 })(); }catch(e){ globalThis.__T38ERR=e.name+': '+e.message; }
 `;
+  // ===== O4 行为级（v2026-12-30d）：体重页睡眠时长周视图 =====
+  const t39Script = `
+;globalThis.__T39ERR=null;
+;try{ (function(){
+  const R={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script + t38Script, ctx, {filename:'index.html', timeout:15000});
+    state=defaultState();
+    const td=new Date(), dow=(td.getDay()+6)%7;
+    const curStart=new Date(td); curStart.setDate(td.getDate()-dow);
+    const dayOf=(w,i)=>{ const d=new Date(curStart); d.setDate(curStart.getDate()-w*7+i); return fmt(d); };
+    const set=(ds,v)=>{ manaDay(ds).sleepDur=v; };
+    set(dayOf(0,0),5.5); set(dayOf(0,1),6.5); set(dayOf(0,2),7.5); set(dayOf(0,3),8.0);
+    set(dayOf(1,0),9.5); set(dayOf(1,1),7.0);
+    set(dayOf(2,0),25); set(dayOf(2,1),-1); set(dayOf(2,2),NaN);
+    R.html=sleepWeeksHtml(4);
+    const el=document.createElement('div');
+    const og=document.getElementById;
+    document.getElementById=function(id){ return id==='main'?el:og(id); };
+    try{ renderMana(); R.mana=el.innerHTML; }finally{ document.getElementById=og; }
+    state=defaultState();
+    R.empty=sleepWeeksHtml(4);
+  }catch(e){ R.err=e.name+': '+e.message; }
+  globalThis.__T39=R;
+})(); }catch(e){ globalThis.__T39ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script + t38Script + t39Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2312,6 +2337,27 @@ if(htmlJs){
        && o3.startKeys.length===1 && o3.endKeys.length===1)
       ok('O3 月报汇总与明细同口径：+20 页，已读完书存量页数不再混入');
     else bad('O3 汇总仍混入已读完书', JSON.stringify(o3));
+  }
+
+  // ===== O4 行为级判定（v2026-12-30d）=====
+  if(ctx.__T39ERR) bad('O4 脚本执行异常', ctx.__T39ERR);
+  const R9=ctx.__T39||{};
+  if(R9.err) bad('O4 行为级异常', R9.err);
+  else {
+    const h=R9.html||'', m=R9.mana||'', e=R9.empty||'';
+    const cnt=(s,k)=>(s.match(new RegExp(k,'g'))||[]).length;
+    if(h.includes('近 4 周平均 <b>7.2 小时</b>（5 天有记录）') && h.includes('不足 7 小时 2 天'))
+      ok('O4 4 周均值 7.2 小时 / 5 天有效 / 不足 7 小时 2 天（非法值与未来日期跳过）');
+    else bad('O4 汇总统计异常', h.slice(0,400));
+    if(cnt(h,'sl-low')===1 && cnt(h,'sl-mid')===1 && cnt(h,'sl-ok')===2 && cnt(h,'sl-long')===1)
+      ok('O4 睡眠时长四档着色正确（<6 / 6–7 / 7–9 / ≥9）');
+    else bad('O4 档位着色异常', JSON.stringify({lo:cnt(h,'sl-low'),mid:cnt(h,'sl-mid'),ok:cnt(h,'sl-ok'),long:cnt(h,'sl-long')}));
+    if(m.includes('😴 睡眠时长周视图（近 4 周）') && m.includes('近 4 周平均 <b>7.2 小时</b>'))
+      ok('O4 体重页已挂载睡眠时长周视图');
+    else bad('O4 体重页未挂载周视图', m.slice(m.indexOf('训练打卡周视图'), m.indexOf('训练打卡周视图')+300));
+    if(e.includes('暂无睡眠时长记录') && cnt(e,'sl-')===0)
+      ok('O4 无记录空态正确，不显示 0 小时');
+    else bad('O4 空态异常', e.slice(0,300));
   }
 
   // ===== 饮食录入行为级判定：数字带重量/容积单位绝不乘份数（v2026-11-18a） =====
@@ -2884,11 +2930,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-30c\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-30d\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v139') ok('P4 SW 缓存名已随部署递增：v139');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v140') ok('P4 SW 缓存名已随部署递增：v140');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -3019,6 +3065,18 @@ if(htmlJs){
     ['📚 本次读完《','完读并入打卡庆祝弹窗']
   ]){
     if(rawHtml.includes(t)) ok('O1/O3 静态：'+d); else bad('O1/O3 静态缺失：'+d);
+  }
+})();
+
+// ===== O4 静态锁（v2026-12-30d）=====
+(function o4StaticChecks(){
+  const rawHtml=fs.readFileSync(htmlPath,'utf8');
+  for(const [t,d] of [
+    ['function sleepWeeksHtml(weeks)','睡眠时长周视图函数'],
+    ['${sleepWeeksHtml(4)}','体重页挂载睡眠时长周视图'],
+    ['.wcell.sl-low{background:var(--warn);}','睡眠档位配色 CSS']
+  ]){
+    if(rawHtml.includes(t)) ok('O4 静态：'+d); else bad('O4 静态缺失：'+d);
   }
 })();
 
