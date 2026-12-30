@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 137;
+  const MIN_SW = 138;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1811,8 +1811,52 @@ if(htmlJs){
   globalThis.__T35=T;
 })(); }catch(e){ globalThis.__T35ERR=e.name+': '+e.message; }
 `;
+  // ===== R7 行为级（v2026-12-30b）：月报各书目隐藏所选月份之前已读完的书 =====
+  const t37Script = `
+;globalThis.__T37ERR=null;
+;try{ (function(){
+  const R={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script, ctx, {filename:'index.html', timeout:15000});
+    state=defaultState();
+    state.readingBooks=[
+      {name:'深奥的简洁',total:300,current:300,finished:true,finishedDate:'2026-10-30'},
+      {name:'生活的代价',total:260,current:260,finished:true,finishedDate:'2026-11-27'},
+      {name:'爱弥儿',total:400,current:220,finished:false,finishedDate:''},
+      {name:'本月读完',total:100,current:100,finished:true,finishedDate:'2026-12-10'}
+    ];
+    state.readingFinished=[
+      {name:'深奥的简洁',finishedDate:'2026-10-30',total:300},
+      {name:'生活的代价',finishedDate:'2026-11-27',total:260},
+      {name:'本月读完',finishedDate:'2026-12-10',total:100}
+    ];
+    state.readPages={
+      '2026-12':{bookStart:{'深奥的简洁':300,'生活的代价':260,'爱弥儿':200,'本月读完':80},bookEnd:{'深奥的简洁':300,'生活的代价':260,'爱弥儿':220,'本月读完':100}},
+      '2026-11':{bookStart:{'深奥的简洁':290,'生活的代价':250},bookEnd:{'深奥的简洁':300,'生活的代价':260,'爱弥儿':200}}
+    };
+    R.pagesDec=computeMonthPages('2026-12').pages;
+    const el=document.createElement('div'), msel={value:'2026-12'};
+    const og=document.getElementById;
+    document.getElementById=function(id){ return id==='main'?el:(id==='msel'?msel:og(id)); };
+    try{
+      renderMonthly(); R.dec=el.innerHTML;
+      msel.value='2026-11'; renderMonthly(); R.nov=el.innerHTML;
+      state.readingFinished.push({name:'无日期书',finishedDate:''});
+      R.noDate=booksFinishedBeforeMonth('2026-12').has('无日期书');
+      state.readingFinished.push({name:'爱弥儿',finishedDate:'2026-10-01',total:400});
+      state.readingBooks[2].finished=true; state.readingBooks[2].finishedDate='2026-10-01';
+      state.readingFinished.push({name:'本月读完',finishedDate:'2026-11-30',total:100});
+      state.readingBooks[3].finished=true; state.readingBooks[3].finishedDate='2026-11-30';
+      msel.value='2026-12'; renderMonthly(); R.allHidden=el.innerHTML;
+      state.readingFinished=null; state.readingBooks=null;
+      R.errSafe=booksFinishedBeforeMonth('2026-12').size;
+      renderMonthly(); R.errRender=el.innerHTML.length;
+    }finally{ document.getElementById=og; }
+  }catch(e){ R.err=e.name+': '+e.message; }
+  globalThis.__T37=R;
+})(); }catch(e){ globalThis.__T37ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2149,6 +2193,33 @@ if(htmlJs){
     else bad('R6 三文鱼回归失败', JSON.stringify(T.salmon));
     if(T.eggs && T.eggs.qty===2 && T.eggs.kcal===140) ok('R6 「2个鸡蛋」= 140 kcal ×2（既有口径不变）');
     else bad('R6 量词份数回归失败', JSON.stringify(T.eggs));
+  }
+
+  // ===== R7 行为级判定（v2026-12-30b）=====
+  if(ctx.__T37ERR) bad('R7 脚本执行异常', ctx.__T37ERR);
+  const R7=ctx.__T37||{};
+  if(R7.err) bad('R7 行为级异常', R7.err);
+  else {
+    const dec=R7.dec||'', nov=R7.nov||'', all=R7.allHidden||'';
+    if(R7.pagesDec===40 && dec.includes('+40 页'))
+      ok('R7 月报总页数口径不变（本月阅读页数 +40 页）');
+    else bad('R7 总页数口径被误改', R7.pagesDec);
+    if(dec.includes('爱弥儿') && dec.includes('本月读完')
+       && !dec.includes('深奥的简洁') && !dec.includes('生活的代价')
+       && dec.includes('已隐藏 2 本'))
+      ok('R7 2026-12 明细隐藏 10/30 与 11/27 读完的书，保留在读与当月读完的书');
+    else bad('R7 2026-12 明细过滤异常', dec.slice(dec.indexOf('各书目'), dec.indexOf('各书目')+700));
+    if(nov.includes('生活的代价') && nov.includes('爱弥儿')
+       && !nov.includes('深奥的简洁') && nov.includes('已隐藏 1 本'))
+      ok('R7 2026-11 明细显示 11/27 读完当月、隐藏 10/30 已读完');
+    else bad('R7 2026-11 明细过滤异常', nov.slice(nov.indexOf('各书目'), nov.indexOf('各书目')+700));
+    if(R7.noDate===false) ok('R7 缺 finishedDate 的书保守保留，不误隐藏');
+    else bad('R7 缺日期书被误隐藏', R7.noDate);
+    if(!all.includes('class="bookpages"') && all.includes('本月阅读页数'))
+      ok('R7 全部书目隐藏时仅隐藏明细块，汇总 3 格仍显示');
+    else bad('R7 全隐藏空态异常', all.slice(all.indexOf('阅读页数'), all.indexOf('阅读页数')+500));
+    if(R7.errSafe===0 && R7.errRender>0) ok('R7 readingFinished/readingBooks 为 null 时安全降级');
+    else bad('R7 异常输入未降级', JSON.stringify({safe:R7.errSafe,len:R7.errRender}));
   }
 
   // ===== 饮食录入行为级判定：数字带重量/容积单位绝不乘份数（v2026-11-18a） =====
@@ -2721,11 +2792,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-30a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-30b\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v137') ok('P4 SW 缓存名已随部署递增：v137');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v138') ok('P4 SW 缓存名已随部署递增：v138');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -2831,6 +2902,18 @@ if(htmlJs){
     ["'睡眠时长(小时)', '入睡时间'",'mana-weight CSV 追加睡眠两列']
   ]){
     if(rawHtml.includes(t)) ok('T35 静态：'+d); else bad('T35 静态缺失：'+d);
+  }
+})();
+
+// ===== R7 静态锁（v2026-12-30b）=====
+(function r7StaticChecks(){
+  const rawHtml=fs.readFileSync(htmlPath,'utf8');
+  for(const [t,d] of [
+    ['function booksFinishedBeforeMonth(ym)','月报已读完书目过滤函数'],
+    ['const doneBefore = booksFinishedBeforeMonth(ym);','各书目明细按已读完成月份过滤'],
+    ['已隐藏 ${hiddenBookN} 本在所选月份之前读完的书目','隐藏数量提示文案']
+  ]){
+    if(rawHtml.includes(t)) ok('R7 静态：'+d); else bad('R7 静态缺失：'+d);
   }
 })();
 

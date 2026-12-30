@@ -1243,6 +1243,17 @@ function computeMonthPages(ym){
   const pages=(startV!=null&&endV!=null)?(endV-startV):null;   // 不夹 0：负值走「修正基准」提示
   return { start, end, startV, endV, pages, abnormal:(pages!=null&&pages<0) };
 }
+// 月报「各书目」明细：隐藏在所选月份之前已读完的书（已读书架 + 书单完读标记并集）
+function booksFinishedBeforeMonth(ym){
+  const out=new Set();
+  const hit=(name,fd)=>{
+    const s=String(fd||'');
+    if(name && /^\d{4}-\d{2}-\d{2}$/.test(s) && s.slice(0,7)<ym) out.add(name);
+  };
+  (state.readingFinished||[]).forEach(x=>{ if(x) hit(x.name,x.finishedDate); });
+  (state.readingBooks||[]).forEach((b,i)=>{ if(b&&b.finished) hit(bookKey(b,i),b.finishedDate); });
+  return out;
+}
 // 旧版本按数组下标存快照，增删书会错位导致把别的书页数算进来 → 迁移为书名键
 function migrateReadPagesKey(){
   const rp = state.readPages || {};
@@ -1289,7 +1300,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-30a';
+const APP_VERSION = '2026-12-30b';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2907,7 +2918,10 @@ function renderMonthly(){
     ${stat(ex.freeIntakeAvg==null?'—':ex.freeIntakeAvg+' kcal','放纵日摄入')}
   </div><p class="hint">无热量记录的日期跳过（有效 ${ex.intakeN} 天，放纵日有效 ${ex.freeIntakeN} 天）；超 3000 大卡不含 3000 整。</p>`;
   const ieltsHtml = `<div class="stats stats2">${tags.map(t=>stat(tagDays[t],t+' 打卡天数')).join('')}</div>`;
-  const bookKeys = Array.from(new Set([].concat(Object.keys(rpStart||{}), Object.keys(rpEnd||{}))));
+  const allBookKeys = Array.from(new Set([].concat(Object.keys(rpStart||{}), Object.keys(rpEnd||{}))));
+  const doneBefore = booksFinishedBeforeMonth(ym);
+  const hiddenBookN = allBookKeys.filter(k=>doneBefore.has(k)).length;
+  const bookKeys = allBookKeys.filter(k=>!doneBefore.has(k));
   const bookRowsHtml = bookKeys.map(k=>{
     const bs = (rpStart && rpStart[k]!=null)? Number(rpStart[k]) : 0;
     const be = (rpEnd && rpEnd[k]!=null)? Number(rpEnd[k]) : bs;
@@ -2915,11 +2929,13 @@ function renderMonthly(){
     const nm = (k.charAt(0)==='#') ? ('未命名' + k.slice(1)) : k;
     return `<div class="brow"><span class="bn">${escapeHtml(nm)}</span><span class="bp">${bs} → ${be}</span><span class="bd">+${bp}</span></div>`;
   }).join('');
+  const hiddenBooksHint = hiddenBookN>0
+    ? `<p class="hint">已隐藏 ${hiddenBookN} 本在所选月份之前读完的书目（可在「每日阅读 · 已读书架」查看）。</p>` : '';
   const pageHtml = mp.abnormal
     ? `<div class="empty">⚠️ 月末页数小于月初基准，数据异常 · 请去「每日阅读 → 📈 更新进度」修正，或检查书目是否改名<span class="hint">本月原始差值 ${pages} 页，不再被强制归零</span></div>`
     : (pages!=null)
     ? `<div class="stats stats2">${stat(startV+' 页','月初已读到')}${stat(endV+' 页',(isCur?'月末(至今)已读到':'月末已读到'))}${stat((pages>=0?'+':'')+pages+' 页','本月阅读页数')}</div>
-       ${bookRowsHtml?`<div class="bookpages"><div class="bph">📚 各书目（月初 → 月末「已读到第几页」）</div>${bookRowsHtml}</div>`:''}`
+       ${bookRowsHtml?`<div class="bookpages"><div class="bph">📚 各书目（月初 → 月末「已读到第几页」）</div>${bookRowsHtml}${hiddenBooksHint}</div>`:''}`
     : `<div class="empty">本月还没有「已读到第几页」的月初基准，无法计算变化量<span class="hint">每日阅读打卡时会登记进度，次月起即可统计</span></div>`;
 
   document.getElementById('main').innerHTML = `
