@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 140;
+  const MIN_SW = 141;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1773,9 +1773,9 @@ if(htmlJs){
     const ym=today().slice(0,7);
     const ds=n=>ym+'-'+String(n).padStart(2,'0');
     Object.keys(state.modules.mana.records).forEach(k=>{ if(k.slice(0,7)===ym) delete state.modules.mana.records[k]; });
-    const r1=manaDay(ds(1)); r1.weight=61.0; r1.sleepDur=7.0; r1.sleepTime='01:30';
+    const r1=manaDay(ds(1)); r1.weight=61.0; r1.sleepMin=420; r1.sleepTime='01:30';
     const r2=manaDay(ds(2)); r2.weight=60.2; r2.trainDone=true; r2.freeMeal=true;
-    r2.meals.lunch=[{n:'五花肉炒包菜',k:300}]; r2.sleepDur=8.0; r2.sleepTime='23:30';
+    r2.meals.lunch=[{n:'五花肉炒包菜',k:300}]; r2.sleepMin=480; r2.sleepTime='23:30';
     const r3=manaDay(ds(3)); r3.weight=60.6; r3.trainDone=true;
     r3.meals.lunch=[{n:'套餐',k:3000}]; r3.sleepDur=6.5; r3.sleepTime='02:10';
     const r4=manaDay(ds(4)); r4.meals.lunch=[{n:'大餐',k:3200}]; r4.sleepTime='00:59'; r4.sleepDur=25;
@@ -1791,15 +1791,15 @@ if(htmlJs){
     try{
       nodes.weightInput={value:'60.1'}; nodes.bodyFatInput={value:''};
       nodes.bmiInput={value:''}; nodes.bmrInput={value:''};
-      nodes.sleepDurInput={value:'7.5'}; nodes.sleepTimeInput={value:'01:20'};
+      nodes.sleepHourInput={value:'6'}; nodes.sleepMinInput={value:'57'}; nodes.sleepTimeInput={value:'01:20'};
       const osave=save, orenderMana=renderMana, otoast=toast;
       save=function(){}; renderMana=function(){}; toast=function(){};
       try{ saveBody(); }finally{ save=osave; renderMana=orenderMana; toast=otoast; }
-      const t=manaToday(); T.savedSleepDur=t.sleepDur; T.savedSleepTime=t.sleepTime; T.savedDone=t.done;
-      nodes.sleepDurInput={value:'25'}; nodes.sleepTimeInput={value:'99:99'};
+      const t=manaToday(); T.savedSleepMin=t.sleepMin; T.savedSleepDur=t.sleepDur; T.savedSleepTime=t.sleepTime; T.savedDone=t.done;
+      nodes.sleepHourInput={value:'25'}; nodes.sleepMinInput={value:'60'}; nodes.sleepTimeInput={value:'99:99'};
       save=function(){}; renderMana=function(){}; toast=function(){};
       try{ saveBody(); }finally{ save=osave; renderMana=orenderMana; toast=otoast; }
-      T.clearedSleepDur=t.sleepDur; T.clearedSleepTime=t.sleepTime;
+      T.clearedSleepMin=t.sleepMin; T.clearedSleepDur=t.sleepDur; T.clearedSleepTime=t.sleepTime;
     }finally{ document.getElementById=og; }
     // R6：中文数字菜名不得被当份数
     state.customFoods=[{n:'五花肉炒包菜',k:300,u:''}];
@@ -1928,10 +1928,10 @@ if(htmlJs){
     const td=new Date(), dow=(td.getDay()+6)%7;
     const curStart=new Date(td); curStart.setDate(td.getDate()-dow);
     const dayOf=(w,i)=>{ const d=new Date(curStart); d.setDate(curStart.getDate()-w*7+i); return fmt(d); };
-    const set=(ds,v)=>{ manaDay(ds).sleepDur=v; };
-    set(dayOf(0,0),5.5); set(dayOf(0,1),6.5); set(dayOf(0,2),7.5); set(dayOf(0,3),8.0);
-    set(dayOf(1,0),9.5); set(dayOf(1,1),7.0);
-    set(dayOf(2,0),25); set(dayOf(2,1),-1); set(dayOf(2,2),NaN);
+    const set=(ds,v)=>{ manaDay(ds).sleepMin=v; };
+    set(dayOf(0,0),330); set(dayOf(0,1),390); set(dayOf(0,2),450); set(dayOf(0,3),480);
+    set(dayOf(1,0),570); manaDay(dayOf(1,1)).sleepDur=7.0; // 旧小时字段兼容
+    set(dayOf(2,0),1500); set(dayOf(2,1),0); set(dayOf(2,2),NaN);
     R.html=sleepWeeksHtml(4);
     const el=document.createElement('div');
     const og=document.getElementById;
@@ -1943,8 +1943,46 @@ if(htmlJs){
   globalThis.__T39=R;
 })(); }catch(e){ globalThis.__T39ERR=e.name+': '+e.message; }
 `;
+  // ===== O5 行为级（v2026-12-30e）：睡眠时长时分输入与分钟口径 =====
+  const t40Script = `
+;globalThis.__T40ERR=null;
+;try{ (function(){
+  const R={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script + t38Script + t39Script, ctx, {filename:'index.html', timeout:15000});
+    state=defaultState();
+    R.fmt417=fmtSleep(417); R.fmt420=fmtSleep(420); R.fmtNull=fmtSleep(null);
+    R.compat=sleepMinOf({sleepDur:6.95}); R.badMin=sleepMinOf({sleepMin:1500});
+    const r=manaDay(today()); r.weight=60.0; r.sleepMin=417; r.sleepTime='01:20';
+    R.hist=manaHistoryHtml();
+    const el=document.createElement('div');
+    const og=document.getElementById;
+    document.getElementById=function(id){ return id==='main'?el:og(id); };
+    try{ renderMana(); R.mana=el.innerHTML; }finally{ document.getElementById=og; }
+    R.week=sleepWeeksHtml(4);
+    let csv='';
+    const oshow=showCSVModal;
+    showCSVModal=function(fn,txt){ csv=txt; };
+    try{ exportModuleCSV('mana-weight'); }finally{ showCSVModal=oshow; }
+    R.csv=csv;
+    const nodes={};
+    document.getElementById=function(id){ if(!nodes[id]) nodes[id]={value:''}; return nodes[id]; };
+    const osave=save, orenderMana=renderMana, otoast=toast;
+    save=function(){}; renderMana=function(){}; toast=function(){};
+    try{
+      nodes.weightInput={value:''}; nodes.bodyFatInput={value:''}; nodes.bmiInput={value:''}; nodes.bmrInput={value:''};
+      nodes.sleepHourInput={value:'24'}; nodes.sleepMinInput={value:'0'}; nodes.sleepTimeInput={value:''};
+      saveBody(); R.m1440=manaToday().sleepMin;
+      nodes.sleepHourInput={value:''}; nodes.sleepMinInput={value:'57'};
+      saveBody(); R.mOnly57=manaToday().sleepMin;
+      nodes.sleepHourInput={value:'7'}; nodes.sleepMinInput={value:''};
+      saveBody(); R.mOnly7=manaToday().sleepMin;
+    }finally{ document.getElementById=og; save=osave; renderMana=orenderMana; toast=otoast; }
+  }catch(e){ R.err=e.name+': '+e.message; }
+  globalThis.__T40=R;
+})(); }catch(e){ globalThis.__T40ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script + t37Script + t38Script + t39Script + t40Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2254,7 +2292,7 @@ if(htmlJs){
     const e=T.ex||{};
     if(e.exerciseN===2) ok('T35 运动次数 = 当月 trainDone 天数（2）');
     else bad('T35 运动次数错误', e.exerciseN);
-    if(e.sleepAvg===7.2 && e.sleepN===3) ok('T35 平均睡眠时长 = 7.2 小时（3 天有效，非法 25 已跳过）');
+    if(e.sleepAvgMin===430 && e.sleepN===3) ok('T35 平均睡眠时长 = 430 分钟（7h10分钟，3 天有效，旧 sleepDur 兼容且非法值跳过）');
     else bad('T35 平均睡眠时长错误', JSON.stringify(e));
     if(e.sleepLateN===2 && e.sleepRecN===4) ok('T35 超 1 点入睡 = 2 / 4 天（01:00–05:59，00:59 不计）');
     else bad('T35 超 1 点入睡错误', JSON.stringify(e));
@@ -2263,13 +2301,13 @@ if(htmlJs){
     if(e.freeN===1 && e.freeIntakeAvg===300 && e.freeIntakeN===1) ok('T35 放纵 1 次、放纵日摄入 300 kcal');
     else bad('T35 放纵统计错误', JSON.stringify(e));
     const m=T.monthly||'';
-    if(['月初体重','月末体重','本月变化','目标体重','运动次数','平均睡眠时长','超 1 点入睡','日均摄入量','超 3000 大卡','放纵次数','放纵日摄入','−0.4kg','还差 <b>1.1kg</b>'].every(k=>m.includes(k)))
-      ok('T35 每月统计渲染含体重月报与全部新增指标');
+    if(['月初体重','月末体重','本月变化','目标体重','运动次数','平均睡眠时长','超 1 点入睡','日均摄入量','超 3000 大卡','放纵次数','放纵日摄入','−0.4kg','还差 <b>1.1kg</b>','7h10分钟'].every(k=>m.includes(k)))
+      ok('T35 每月统计渲染含体重月报与全部新增指标（平均睡眠 7h10分钟）');
     else bad('T35 每月统计渲染缺项', m.slice(0,200));
-    if(T.savedSleepDur===7.5 && T.savedSleepTime==='01:20' && T.savedDone===true)
-      ok('T36 saveBody 睡眠字段持久化且不影响 t.done');
+    if(T.savedSleepMin===417 && T.savedSleepDur===undefined && T.savedSleepTime==='01:20' && T.savedDone===true)
+      ok('T36 saveBody 6 时 57 分 = 417 分钟持久化且不影响 t.done');
     else bad('T36 saveBody 睡眠写入异常', JSON.stringify(T));
-    if(T.clearedSleepDur===undefined && T.clearedSleepTime===undefined)
+    if(T.clearedSleepMin===undefined && T.clearedSleepDur===undefined && T.clearedSleepTime===undefined)
       ok('T36 非法睡眠/入睡时间清空对应字段');
     else bad('T36 非法睡眠未清空', JSON.stringify(T));
     if(T.pork && T.pork.kcal===300 && T.pork.qty===1)
@@ -2346,18 +2384,48 @@ if(htmlJs){
   else {
     const h=R9.html||'', m=R9.mana||'', e=R9.empty||'';
     const cnt=(s,k)=>(s.match(new RegExp(k,'g'))||[]).length;
-    if(h.includes('近 4 周平均 <b>7.2 小时</b>（5 天有记录）') && h.includes('不足 7 小时 2 天'))
-      ok('O4 4 周均值 7.2 小时 / 5 天有效 / 不足 7 小时 2 天（非法值与未来日期跳过）');
+    if(h.includes('近 4 周平均 <b>7h12分钟</b>（5 天有记录）') && h.includes('不足 7 小时 2 天'))
+      ok('O4 4 周均值 7h12分钟 / 5 天有效 / 不足 7 小时 2 天（非法值、旧 sleepDur 与未来日期处理正确）');
     else bad('O4 汇总统计异常', h.slice(0,400));
     if(cnt(h,'sl-low')===1 && cnt(h,'sl-mid')===1 && cnt(h,'sl-ok')===2 && cnt(h,'sl-long')===1)
-      ok('O4 睡眠时长四档着色正确（<6 / 6–7 / 7–9 / ≥9）');
+      ok('O4 睡眠时长四档着色正确（<6h / 6–7h / 7–9h / ≥9h 等价分钟阈值）');
     else bad('O4 档位着色异常', JSON.stringify({lo:cnt(h,'sl-low'),mid:cnt(h,'sl-mid'),ok:cnt(h,'sl-ok'),long:cnt(h,'sl-long')}));
-    if(m.includes('😴 睡眠时长周视图（近 4 周）') && m.includes('近 4 周平均 <b>7.2 小时</b>'))
+    if(m.includes('😴 睡眠时长周视图（近 4 周）') && m.includes('近 4 周平均 <b>7h12分钟</b>'))
       ok('O4 体重页已挂载睡眠时长周视图');
     else bad('O4 体重页未挂载周视图', m.slice(m.indexOf('训练打卡周视图'), m.indexOf('训练打卡周视图')+300));
     if(e.includes('暂无睡眠时长记录') && cnt(e,'sl-')===0)
-      ok('O4 无记录空态正确，不显示 0 小时');
+      ok('O4 无记录空态正确，不显示 0h');
     else bad('O4 空态异常', e.slice(0,300));
+  }
+
+  // ===== O5 行为级判定（v2026-12-30e）=====
+  if(ctx.__T40ERR) bad('O5 脚本执行异常', ctx.__T40ERR);
+  const R10=ctx.__T40||{};
+  if(R10.err) bad('O5 行为级异常', R10.err);
+  else {
+    if(R10.fmt417==='6h57分钟' && R10.fmt420==='7h' && R10.fmtNull==='—')
+      ok('O5 fmtSleep 格式化：417分→6h57分钟、420分→7h、null→—');
+    else bad('O5 格式化异常', JSON.stringify({a:R10.fmt417,b:R10.fmt420,c:R10.fmtNull}));
+    if(R10.compat===417 && R10.badMin===null)
+      ok('O5 旧 sleepDur=6.95 自动换算 417 分钟，非法 sleepMin 跳过');
+    else bad('O5 兼容换算异常', JSON.stringify({c:R10.compat,b:R10.badMin}));
+    if((R10.hist||'').includes('睡眠</span><span>6h57分钟 · 01:20 入睡'))
+      ok('O5 历史回顾按 6h57分钟 显示');
+    else bad('O5 历史回顾显示异常', (R10.hist||'').slice(-400));
+    if((R10.mana||'').includes('id="sleepHourInput"') && (R10.mana||'').includes('id="sleepMinInput"')
+       && (R10.mana||'').includes('value="6"') && (R10.mana||'').includes('value="57"'))
+      ok('O5 录入格改为小时+分钟双输入且回填 6 / 57');
+    else bad('O5 录入格回填异常', (R10.mana||'').slice(0,300));
+    if((R10.week||'').includes(' · 6h57分钟'))
+      ok('O5 周视图格子 title 按 6h57分钟 显示');
+    else bad('O5 周视图 title 异常', (R10.week||'').slice(0,400));
+    if((R10.csv||'').includes('睡眠时长') && (R10.csv||'').includes('6h57分钟')
+       && (R10.csv||'').split('\r\n')[0].split(',').length===9)
+      ok('O5 CSV 列名改「睡眠时长」且值为 6h57分钟、列数仍为 9');
+    else bad('O5 CSV 异常', (R10.csv||'').slice(0,300));
+    if(R10.m1440===1440 && R10.mOnly57===57 && R10.mOnly7===420)
+      ok('O5 saveBody 边界：24时0分=1440、只填57分=57、只填7时=420');
+    else bad('O5 saveBody 边界异常', JSON.stringify({a:R10.m1440,b:R10.mOnly57,c:R10.mOnly7}));
   }
 
   // ===== 饮食录入行为级判定：数字带重量/容积单位绝不乘份数（v2026-11-18a） =====
@@ -2930,11 +2998,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-30d\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-30e\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v140') ok('P4 SW 缓存名已随部署递增：v140');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v141') ok('P4 SW 缓存名已随部署递增：v141');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -3030,14 +3098,15 @@ if(htmlJs){
 (function t35StaticChecks(){
   const rawHtml=fs.readFileSync(htmlPath,'utf8');
   for(const [t,d] of [
-    ['id="sleepDurInput"','今日身体指标新增睡眠时长输入'],
+    ['id="sleepHourInput"','今日身体指标新增睡眠小时输入'],
+    ['id="sleepMinInput"','今日身体指标新增睡眠分钟输入'],
     ['id="sleepTimeInput"','今日身体指标新增入睡时间输入'],
     ['function calcMonthlyExtra(ym)','每月扩展统计函数'],
     ['function weightMonthSeries(ym)','体重月度序列函数'],
     ['🏃 运动与作息','运动与作息统计卡'],
     ['🍽️ 饮食摄入','饮食摄入统计卡'],
     ['let qty=parseQty(rest);','matchFood 份数仅从 rest 解析'],
-    ["'睡眠时长(小时)', '入睡时间'",'mana-weight CSV 追加睡眠两列']
+    ["'睡眠时长', '入睡时间'",'mana-weight CSV 追加睡眠两列']
   ]){
     if(rawHtml.includes(t)) ok('T35 静态：'+d); else bad('T35 静态缺失：'+d);
   }
@@ -3077,6 +3146,20 @@ if(htmlJs){
     ['.wcell.sl-low{background:var(--warn);}','睡眠档位配色 CSS']
   ]){
     if(rawHtml.includes(t)) ok('O4 静态：'+d); else bad('O4 静态缺失：'+d);
+  }
+})();
+
+// ===== O5 静态锁（v2026-12-30e）=====
+(function o5StaticChecks(){
+  const rawHtml=fs.readFileSync(htmlPath,'utf8');
+  for(const [t,d] of [
+    ['function sleepMinOf(r)','睡眠分钟读取与旧字段兼容函数'],
+    ['function fmtSleep(min)','睡眠 XhY分钟 格式化函数'],
+    ['.sleep-hm{display:flex;align-items:center;gap:4px;}','时分复合格 CSS'],
+    ['sleepAvgMin:','月报睡眠平均走分钟均值'],
+    ['t.sleepMin=sleepM; delete t.sleepDur;','saveBody 写分钟并清旧小时字段']
+  ]){
+    if(rawHtml.includes(t)) ok('O5 静态：'+d); else bad('O5 静态缺失：'+d);
   }
 })();
 

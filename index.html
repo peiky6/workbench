@@ -491,6 +491,9 @@
   .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:4px;}
   .bgrid .field{margin-bottom:0;}
   .bgrid .field label{font-size:12px;color:var(--sub);}
+  .sleep-hm{display:flex;align-items:center;gap:4px;}
+  .sleep-hm input{flex:1;min-width:0;width:100%;}
+  .sleep-hm span{font-size:12px;color:var(--sub);flex:none;}
   .bgrid .field input{text-align:center;font-weight:800;}
 
   @media(min-width:640px){
@@ -1310,7 +1313,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-30d';
+const APP_VERSION = '2026-12-30e';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -1372,7 +1375,22 @@ function weekGridHtml(getDone, weeks){
   }
   return `<div class="wgrid">${rows.join('')}</div>`;
 }
-// 睡眠时长周视图（近 N 周）：与训练打卡周视图同骨架，格子按小时档位着色（零新字段，读 mana.sleepDur）
+// 睡眠时长统一以分钟整数存储（sleepMin）；旧 sleepDur 为小时小数，只读兼容换算，零迁移
+function sleepMinOf(r){
+  if(!r) return null;
+  const m=Number(r.sleepMin);
+  if(r.sleepMin!=null&&r.sleepMin!==''&&isFinite(m)&&Number.isInteger(m)&&m>=1&&m<=1440) return m;
+  const h=Number(r.sleepDur);
+  if(r.sleepDur!=null&&r.sleepDur!==''&&isFinite(h)&&h>0&&h<=24) return Math.round(h*60);
+  return null;
+}
+function fmtSleep(min){
+  if(min==null||!isFinite(min)) return '—';
+  const t=Math.max(0,Math.round(min));
+  const h=Math.floor(t/60), m=t%60;
+  return h+'h'+(m?m+'分钟':'');
+}
+// 睡眠时长周视图（近 N 周）：与训练打卡周视图同骨架，格子按分钟档位着色
 function sleepWeeksHtml(weeks){
   const td=new Date(), dow=(td.getDay()+6)%7;
   const curStart=new Date(td); curStart.setDate(td.getDate()-dow);
@@ -1384,28 +1402,27 @@ function sleepWeeksHtml(weeks){
       const d=new Date(start); d.setDate(start.getDate()+i);
       const ds=fmt(d), future=d>td;
       const r=future?null:rec('mana')[ds];
-      const raw=(r&&r.sleepDur!=null&&r.sleepDur!=='')?Number(r.sleepDur):NaN;
-      const v=(isFinite(raw)&&raw>0&&raw<=24)?raw:null;
+      const v=sleepMinOf(r);
       if(v!=null){ vals.push(v); allVals.push(v); }
       let cls='', tip='';
       if(future){ cls='f'; }
       else if(v!=null){
-        cls=v<6?'sl-low':(v<7?'sl-mid':(v<=9?'sl-ok':'sl-long'));
-        tip=' · '+v+' 小时';
+        cls=v<360?'sl-low':(v<420?'sl-mid':(v<=540?'sl-ok':'sl-long'));
+        tip=' · '+fmtSleep(v);
       }
       cells.push(`<span class="wcell ${cls}" title="${ds}${tip}"></span>`);
     }
-    const avg=vals.length?(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1):null;
+    const avg=vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length):null;
     const label=(w===0)?'本周':((start.getMonth()+1)+'/'+start.getDate());
-    rows.push(`<div class="wrow"><span class="wl">${label}</span>${cells.join('')}<span class="wc">${avg!=null?(avg+'h'):'—'}</span></div>`);
+    rows.push(`<div class="wrow"><span class="wl">${label}</span>${cells.join('')}<span class="wc">${avg!=null?fmtSleep(avg):'—'}</span></div>`);
   }
-  const allAvg=allVals.length?(allVals.reduce((a,b)=>a+b,0)/allVals.length).toFixed(1):null;
-  const shortN=allVals.filter(v=>v<7).length;
+  const allAvg=allVals.length?Math.round(allVals.reduce((a,b)=>a+b,0)/allVals.length):null;
+  const shortN=allVals.filter(v=>v<420).length;
   const summary=allAvg!=null
-    ? `近 ${weeks} 周平均 <b>${allAvg} 小时</b>（${allVals.length} 天有记录）${shortN?(' · 不足 7 小时 '+shortN+' 天'):''}`
+    ? `近 ${weeks} 周平均 <b>${fmtSleep(allAvg)}</b>（${allVals.length} 天有记录）${shortN?(' · 不足 7 小时 '+shortN+' 天'):''}`
     : '暂无睡眠时长记录，在上方「记录今日身体指标」填写后即可显示';
   return `<div class="dcard">
-    <div class="ltitle">😴 睡眠时长周视图（近 ${weeks} 周）<span style="margin-left:auto;font-size:12px;color:var(--sub)">${allAvg!=null?(allAvg+' 小时 · '+allVals.length+' 天'):'暂无记录'}</span></div>
+    <div class="ltitle">😴 睡眠时长周视图（近 ${weeks} 周）<span style="margin-left:auto;font-size:12px;color:var(--sub)">${allAvg!=null?(fmtSleep(allAvg)+' · '+allVals.length+' 天'):'暂无记录'}</span></div>
     <p class="hint" style="margin:2px 0 6px">${summary}</p>
     <div class="wgrid">${rows.join('')}</div>
     <p class="hint">橙 &lt;6h · 浅蓝 6–7h · 绿 7–9h · 蓝 ≥9h；无记录日跳过，不按 0 算。睡眠在上方「记录今日身体指标」填写。</p>
@@ -2855,8 +2872,8 @@ function calcMonthlyExtra(ym){
     const ds=ym+'-'+String(d).padStart(2,'0');
     const r=recs[ds]; if(!r) continue;
     if(trainDoneOf(r)) out.exerciseN++;
-    const sv=(r.sleepDur!=null&&r.sleepDur!=='')?Number(r.sleepDur):NaN;
-    if(isFinite(sv)&&sv>0&&sv<=24) out.sleepVals.push(sv);
+    const sv=sleepMinOf(r);
+    if(sv!=null) out.sleepVals.push(sv);
     const st=(typeof r.sleepTime==='string')?r.sleepTime.trim():'';
     if(/^([01]\d|2[0-3]):[0-5]\d$/.test(st)){
       out.sleepRecN++;
@@ -2873,7 +2890,7 @@ function calcMonthlyExtra(ym){
   const avg=arr=>arr.length? Math.round(arr.reduce((a,b)=>a+b,0)/arr.length) : null;
   return {
     exerciseN:out.exerciseN,
-    sleepAvg:out.sleepVals.length? +(out.sleepVals.reduce((a,b)=>a+b,0)/out.sleepVals.length).toFixed(1) : null,
+    sleepAvgMin:out.sleepVals.length? Math.round(out.sleepVals.reduce((a,b)=>a+b,0)/out.sleepVals.length) : null,
     sleepN:out.sleepVals.length, sleepLateN:out.sleepLateN, sleepRecN:out.sleepRecN,
     intakeAvg:avg(out.intakeVals), intakeN:out.intakeVals.length,
     over3000N:out.over3000N,
@@ -2957,7 +2974,7 @@ function renderMonthly(){
   const ex=calcMonthlyExtra(ym);
   const actHtml=`<div class="stats stats2">
     ${stat(ex.exerciseN+' 次','运动次数')}
-    ${stat(ex.sleepAvg==null?'—':ex.sleepAvg+' 小时','平均睡眠时长')}
+    ${stat(fmtSleep(ex.sleepAvgMin),'平均睡眠时长')}
     ${stat(ex.sleepRecN?(ex.sleepLateN+' / '+ex.sleepRecN+' 天'):'—','超 1 点入睡')}
   </div><p class="hint">运动次数含居家锻炼打卡与补记；睡眠有效 ${ex.sleepN} 天、入睡记录 ${ex.sleepRecN} 天；超 1 点 = 01:00–05:59 入睡。</p>`;
   const dietHtml=`<div class="stats stats2">
@@ -5632,7 +5649,7 @@ function renderMana(){
         <div class="field"><label>体脂率(%)</label><input id="bodyFatInput" type="number" step="0.1" placeholder="如 24.5" value="${t.bodyFat!=null?t.bodyFat:''}" oninput="liveBody()" /></div>
         <div class="field"><label>BMI</label><input id="bmiInput" type="number" step="0.1" placeholder="自动算" value="${t.bmi!=null?t.bmi:computeBMI()}" oninput="bodyFieldsManual=true" /></div>
         <div class="field"><label>基础代谢(kcal)</label><input id="bmrInput" type="number" step="1" placeholder="自动算" value="${t.bmr!=null?t.bmr:Math.round(bmr())}" oninput="bodyFieldsManual=true" /></div>
-        <div class="field"><label>睡眠时长(小时)</label><input id="sleepDurInput" type="number" step="0.1" min="0" max="24" placeholder="如 7.5" value="${t.sleepDur!=null?t.sleepDur:''}" /></div>
+        <div class="field"><label>睡眠时长</label><div class="sleep-hm"><input id="sleepHourInput" type="number" step="1" min="0" max="24" placeholder="如 6" value="${sleepMinOf(t)!=null?Math.floor(sleepMinOf(t)/60):''}" /><span>时</span><input id="sleepMinInput" type="number" step="1" min="0" max="59" placeholder="如 57" value="${sleepMinOf(t)!=null?((sleepMinOf(t)%60)||''):''}" /><span>分</span></div></div>
         <div class="field"><label>入睡时间</label><input id="sleepTimeInput" type="time" value="${t.sleepTime||''}" /></div>
       </div>
       <p class="hint" style="margin:8px 2px 10px">BMI / 基础代谢按体重 + 个人信息自动计算，可手动修改（如体脂秤数值不同）。体脂率需手动填写。睡眠时长与入睡时间用于每月作息统计，单独填写不影响打卡率。${state.settings.bmrFormula==='katch'?'当前用 Katch–McArdle 公式：基础代谢基于去脂体重（体重×（1−体脂率）），请尽量填体脂率，未填时退回 Mifflin 估算。':''}</p>
@@ -5756,7 +5773,7 @@ function manaHistoryHtml(){
       ${bf?`<div class="mrow"><span>体脂率</span><span>${bf}</span></div>`:''}
       ${bmi?`<div class="mrow"><span>BMI</span><span>${bmi}</span></div>`:''}
       ${r.bmr!=null?`<div class="mrow"><span>基础代谢</span><span>${r.bmr} kcal</span></div>`:''}
-      ${(r.sleepDur!=null||r.sleepTime)?`<div class="mrow"><span>睡眠</span><span>${r.sleepDur!=null?(r.sleepDur+' 小时'):'—'}${r.sleepTime?(' · '+r.sleepTime+' 入睡'):''}</span></div>`:''}
+      ${(sleepMinOf(r)!=null||r.sleepTime)?`<div class="mrow"><span>睡眠</span><span>${fmtSleep(sleepMinOf(r))}${r.sleepTime?(' · '+r.sleepTime+' 入睡'):''}</span></div>`:''}
       <div class="mrow"><span>运动消耗</span><span>${ex} kcal</span></div>
       ${(r.exercises||[]).filter(e=>strengthDetailStr(e)).length?`<div class="mrow"><span>力量明细</span><span>${(r.exercises||[]).filter(e=>strengthDetailStr(e)).map(e=>escapeHtml(e.n)+strengthDetailStr(e)).join('；')}</span></div>`:''}
       <div class="mrow"><span>饮食摄入</span><span>${intake} kcal</span></div>
@@ -5773,14 +5790,16 @@ function saveBody(){
   const bf=document.getElementById('bodyFatInput').value.trim();
   const bmi=document.getElementById('bmiInput').value.trim();
   const bmrV=document.getElementById('bmrInput').value.trim();
-  const sdEl=document.getElementById('sleepDurInput'), stEl=document.getElementById('sleepTimeInput');
-  const sd=sdEl?sdEl.value.trim():'', st=stEl?stEl.value.trim():'';
+  const shEl=document.getElementById('sleepHourInput'), smEl=document.getElementById('sleepMinInput'), stEl=document.getElementById('sleepTimeInput');
+  const sh=shEl?shEl.value.trim():'', sm=smEl?smEl.value.trim():'', st=stEl?stEl.value.trim():'';
   t.weight  = w?  Number(w):null;
   t.bodyFat= bf? Number(bf):null;
   t.bmi    = bmi? Number(bmi): computeBMI();
   t.bmr    = (bmrV && bodyFieldsManual)? Number(bmrV) : Math.round(bmrCalc(effectiveWeight(), latestBodyFat()));
-  const sdN=Number(sd);
-  if(sd!==''&&isFinite(sdN)&&sdN>0&&sdN<=24) t.sleepDur=sdN; else delete t.sleepDur;
+  const shN=(sh==='')?0:Number(sh), smN=(sm==='')?0:Number(sm);
+  const sleepM=(sh!==''||sm!=='')&&Number.isInteger(shN)&&Number.isInteger(smN)&&shN>=0&&shN<=24&&smN>=0&&smN<=59 ? shN*60+smN : 0;
+  if(sleepM>=1&&sleepM<=1440){ t.sleepMin=sleepM; delete t.sleepDur; }
+  else { delete t.sleepMin; delete t.sleepDur; }
   if(/^([01]\d|2[0-3]):[0-5]\d$/.test(st)) t.sleepTime=st; else delete t.sleepTime;
   if(t.weight!=null||t.bodyFat!=null) t.done=true;
   t.ts=Date.now();
@@ -6857,12 +6876,13 @@ function exportModuleCSV(mod){
   const rows = [];
   const td = today();
   if(mod === 'mana-weight'){
-    rows.push(['日期', '体重(kg)', '体脂率(%)', 'BMI', 'BMR', '训练打卡', '备注', '睡眠时长(小时)', '入睡时间']);
+    rows.push(['日期', '体重(kg)', '体脂率(%)', 'BMI', 'BMR', '训练打卡', '备注', '睡眠时长', '入睡时间']);
     const records = rec('mana');
     Object.keys(records).sort().forEach(d=>{
       const r = records[d];
       if(r.weight == null && r.bodyFat == null && !r.trainDone) return;
-      rows.push([d, r.weight||'', r.bodyFat||'', r.bmi||'', r.bmr||'', r.trainDone?'是':'否', (r.note||'').replace(/\n/g,' '), r.sleepDur!=null?r.sleepDur:'', r.sleepTime||'']);
+      const sl=sleepMinOf(r);
+      rows.push([d, r.weight||'', r.bodyFat||'', r.bmi||'', r.bmr||'', r.trainDone?'是':'否', (r.note||'').replace(/\n/g,' '), sl!=null?fmtSleep(sl):'', r.sleepTime||'']);
     });
     showCSVModal('weight-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'mana-diet'){

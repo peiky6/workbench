@@ -1,7 +1,7 @@
 # 祈·自律工作台 — 交接手册
 
 > 供外部工具 / 协作者 / 手机云端任务修改本工作台时参考。
-> 最新线上版本：**APP_VERSION `2026-12-30d` / SW `qi-workbench-v140`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，本次提交：`体重页新增睡眠时长周视图`）。
+> 最新线上版本：**APP_VERSION `2026-12-30e` / SW `qi-workbench-v141`**（GitHub Pages，仓库 `peiky6/workbench`，分支 `main`，本次提交：`睡眠时长改为时分输入并以分钟存储与展示`）。
 > ⚠️ 本文档于 2026-11-17 按线上 `origin/main` 与本地实测全量重写。行号随版本漂移，检索请优先用函数名。改完请同步更新本手册顶部版本号。
 
 ## 1. 项目定位
@@ -20,11 +20,11 @@
 ## 3. 文件结构
 ```
 workbench/
-├── index.html            # 核心逻辑（489,853 字节，改这里）
+├── index.html            # 核心逻辑（490,941 字节，改这里）
 ├── data-notes.js         # 内置 AI 笔记（255,119 字节），<script src> 注入 BUILTIN_NOTES
 ├── sw.js                 # Service Worker，仅做版本/缓存控制（2,731 字节）
 ├── manifest.webmanifest  # PWA 清单
-├── smoke.cjs             # 固化冒烟测试（201,696 字节，node 跑，改完必跑，当前 763 项断言）
+├── smoke.cjs             # 固化冒烟测试（206,701 字节，node 跑，改完必跑，当前 776 项断言）
 ├── icon.svg / *.png      # 图标（含 maskable）
 ├── .nojekyll             # 禁用 Jekyll
 ├── README.md / README-en.md / START.md / Experience.md / Preferences.md / HANDOFF.md / schema.md
@@ -39,14 +39,14 @@ workbench/
 - **手机云端沙箱没有本机 SSH key**：云端改码须用 HTTPS + fine-grained PAT（仅给 `workbench` 仓库 Contents 写权限，短期有效，用完撤销）。PAT 在任务对话里单独提供，禁止写进公开仓库或提交历史。
 - 每次改完 `index.html` / `data-notes.js` / `sw.js` 必须：
   1. **动手前先 `git fetch` + 核验 `origin/main` 与基线一致（见 §10 第 0 条强制门禁），网络异常就停**；
-  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v140`，否则用户看不到更新）；
-  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-30d`，格式 `YYYY-MM-DD[a-z]`）；
-  4. 跑 `node smoke.cjs` 全绿（当前 763 项）再推；
+  2. 递增 `sw.js` 的 `const CACHE`（当前 `qi-workbench-v141`，否则用户看不到更新）；
+  3. 递增 `index.html` 的 `APP_VERSION`（当前 `2026-12-30e`，格式 `YYYY-MM-DD[a-z]`）；
+  4. 跑 `node smoke.cjs` 全绿（当前 776 项）再推；
   5. 更新本手册顶部版本号。
 
 ## 5. 测试
-- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 763 项断言，全绿才准推。**
-- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=140`；另有 P4 静态锁硬编码当前版本号 `2026-12-30d` / `qi-workbench-v140`，发版时随这两处同步改）。
+- `node smoke.cjs`：抽取 `<script>` + `data-notes.js` 跑 `node --check` + 关键函数/常量/行为级判定 + 静态锁。**当前 776 项断言，全绿才准推。**
+- 版本号断言已解耦：`APP_VERSION` 走格式校验、`SW 缓存名` 走「≥ 历史基线」floor 检查，部署时无需改断言（升缓存时把 `MIN_SW` 同步调高即可继续防「忘了升缓存」，当前 `MIN_SW=141`；另有 P4 静态锁硬编码当前版本号 `2026-12-30e` / `qi-workbench-v141`，发版时随这两处同步改）。
 - 单文件无构建兜底，一个语法错误整页白屏，靠 smoke 兜底。
 
 ## 6. 数据模型与关键约定
@@ -94,6 +94,7 @@ workbench/
 | 12-30 | 12-30b | **每月统计 · 阅读页数各书目隐藏此前已读完的书**：新增 `booksFinishedBeforeMonth(ym)`，取 `readingFinished`（已读书架）与 `readingBooks` 中 `finished===true` 的 `finishedDate`（`YYYY-MM-DD`）并集，年月严格小于所选 `ym` 的书从「📚 各书目」明细中隐藏（如《深奥的简洁》2026-10-30、《生活的代价》2026-11-27 在 12 月报隐藏；读完当月仍显示），有隐藏时显示「已隐藏 N 本…」提示；仅过滤明细行，上方月初/月末/本月阅读页数三项汇总沿用 `computeMonthPages` 原口径不变；零新字段、零迁移。当时发现 `submitPageProgress` 每日打卡路径不写 `finishedDate` / `readingFinished`，已于 12-30c 补齐。smoke 737→746（T37 行为级 6 条 + 静态 3 条），SW v137→v138，MIN_SW 138 |
 | 12-30 | 12-30c | **每日打卡补完读判定 + 月报汇总与明细同口径**：①新增 `syncBookFinish(b,i)` 统一完读判定（满页写 `finished=true` / `finishedDate=today()` / `readingFinished` 去重，回退则撤销），`submitPageProgress()` 在 `recordReadProgress()` 后逐本调用，数据与 `saveBookProgress()` 对齐；零新顶层字段、零迁移；②完读提示并入既有「阅读打卡成功！」弹窗（新增一行「📚 本次读完《书名》」），无待执行打卡动作时单弹 `readingFinishCelebrate()`，避免双庆祝层叠加，成就由 `readingCheckAch()` 去重；③`computeMonthPages(ym)` 计算 `startV/endV/pages` 前按 `booksFinishedBeforeMonth(ym)` 同步过滤 `start/end`，三项汇总与「各书目」明细同源，返回值新增 `hiddenBookN` 保留「已隐藏 N 本…」提示，避免已读完书的历史存量页数混入本月增量。smoke 746→756（T38 行为级 6 条 + 静态 4 条），SW v138→v139，MIN_SW 139 |
 | 12-30 | 12-30d | **体重页新增「😴 睡眠时长周视图（近 4 周）」**：新增 `sleepWeeksHtml(weeks)`，与 `weekGridHtml` 同骨架（周一起始、本周未来日期虚线占位），逐日读 `rec('mana')[ds].sleepDur`，四档着色（`.wcell.sl-low` <6h 橙 / `sl-mid` 6–7h 浅蓝 / `sl-ok` 7–9h 绿 / `sl-long` ≥9h 蓝，均用 CSS 语义变量），格子 `title` 显示日期与小时数，行尾显示该周有效日均，卡顶显示「近 4 周平均 X.X 小时（N 天有记录）· 不足 7 小时 M 天」；非法值（NaN/≤0/>24）与未来日期跳过不按 0，无记录显示空态提示。插在训练打卡周视图之后，零新字段、零迁移、无新增按钮或弹层。smoke 756→763（T39 行为级 4 条 + 静态 3 条），SW v139→v140，MIN_SW 140 |
+| 12-30 | 12-30e | **睡眠时长改为「小时+分钟」输入，统一按分钟存储与 `XhY分钟` 展示**：「记录今日身体指标」的单个小数小时框改为 `.sleep-hm` 复合格（`sleepHourInput` 0–24 时 + `sleepMinInput` 0–59 分，仍占 `.bgrid` 一格）；`saveBody()` 校验整数与总分钟 1–1440（允许 24h0m、只填一项、24 时 0 分），写 `t.sleepMin` 整数分钟并清 `t.sleepDur`；新增 `sleepMinOf(r)` 只读兼容旧 `sleepDur`（小时小数，如 6.95→417 分）与 `fmtSleep(min)`（417→`6h57分钟`、420→`7h`、空→`—`）；历史回顾、`calcMonthlyExtra` 月报平均、`sleepWeeksHtml` 周视图（格子 title、周均值、4 周摘要、行尾均值、不足 7 小时按 <420 分）、`mana-weight` CSV（列名「睡眠时长」，值 `6h57分钟`，列数仍 9）全部切至分钟口径，档位阈值等价换算（<360 / <420 / ≤540 / >540）；零迁移、入睡时间与打卡率不变。smoke 763→776（T35/T36/O4 断言迁至分钟口径 + T40 行为级 7 条 + 静态 5 条），SW v140→v141，MIN_SW 141 |
 
 ## 8. 用户偏好与约定（长期记忆）
 - 身份：IT 软件项目经理，转型 **AI PM**。术语库 / 学习计划 / 书单围绕此。
@@ -137,7 +138,7 @@ workbench/
    ```
    - **11-26 事故**：云端沙箱跨天沿用了旧工作副本（停在 11-18c），没核验就开发 + 走 API 推送，把上午的 4 个提交（11-24a/b、11-26a/b）**静默覆盖**，线上从 v11-26b 倒退到 v18d。所有历史都在、已恢复，但教训是：**拉 → 改 → 推 的顺序不能只写进文档，必须在推送前再核一次**。
    - ⚠️ **API 通道不提供保护**：`deploy-api.cjs` 只用远端 HEAD 当 parent 上传本地文件内容，**没有本地/远端 HEAD 比对**（下方第 8 条旧描述"脚本已内置比对"是错的，已更正）。走 API 时上面的人工核验就是唯一防线。
-1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v140 / 763 项），否则用户看不到更新。
+1. **改完必须升 SW 缓存名 + 跑 smoke.cjs**（当前 v141 / 776 项），否则用户看不到更新。
 2. **改前必须先拉最新代码（云端改过之后尤其重要）**——本机不是权威副本，云端任务 push 后本地就是旧的。顺序固定 **拉 → 改 → 推**。
    - 拉取要重试（`git fetch` 本身也会抖）：`for i in 1 2 3 4 5; do git fetch origin && break; sleep 3; done` → `git reset --hard origin/main`。
    - ⚠️ **`git reset --mixed` 只移动 HEAD，不更新工作区**。本地真落后时（云端有新提交），mixed 之后工作区仍是旧文件、`git status` 会显示若干 `M`。此时若接着改并推送，就等于用旧代码覆盖云端。**11-18 实测**：本地落后 3 个提交（云端 18a/b/c），mixed 后 `index.html` 仍停在 `v2026-11-17a`，与 HEAD 差 169 行、`smoke.cjs` 差 155 行。判定：reset 后立刻 `grep APP_VERSION index.html` 和 `grep CACHE sw.js`，与新 HEAD 不符就再补 `git reset --hard origin/main`（本地确有未提交改动时先 `git stash`）。
