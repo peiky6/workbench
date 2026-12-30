@@ -397,7 +397,7 @@ if(htmlJs){
   else bad('首页仍存在「我的栏目」');
   // SW 缓存名必须随部署递增；MIN_SW 为历史最低基线，升到更高版本时请同步调高，
   // 否则无法发现「忘了升缓存」。floor 检查可防止误设旧值/笔误，且部署无需再改本断言。
-  const MIN_SW = 135;
+  const MIN_SW = 137;
   if(cacheMatch){
     const m = cacheMatch[1].match(/^qi-workbench-v(\d+)$/);
     if(m && parseInt(m[1],10) >= MIN_SW) ok('SW 缓存名合法且 ≥ v'+MIN_SW+': '+cacheMatch[1]);
@@ -1762,8 +1762,57 @@ if(htmlJs){
   globalThis.__EX=R;
 })(); }catch(e){ globalThis.__EXERR=e.name+': '+e.message; }
 `;
+  // ===== R1-R6 行为级（v2026-12-30a）：月报扩展 / 体重月报 / 睡眠录入 / 中文数字菜名 =====
+  const t35Script = `
+;globalThis.__T35ERR=null;
+;try{ (function(){
+  const T={};
   try{
-    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript, ctx, {filename:'index.html', timeout:15000});
+    state=defaultState();
+    state.settings.goal.weight=59.5;
+    const ym=today().slice(0,7);
+    const ds=n=>ym+'-'+String(n).padStart(2,'0');
+    Object.keys(state.modules.mana.records).forEach(k=>{ if(k.slice(0,7)===ym) delete state.modules.mana.records[k]; });
+    const r1=manaDay(ds(1)); r1.weight=61.0; r1.sleepDur=7.0; r1.sleepTime='01:30';
+    const r2=manaDay(ds(2)); r2.weight=60.2; r2.trainDone=true; r2.freeMeal=true;
+    r2.meals.lunch=[{n:'五花肉炒包菜',k:300}]; r2.sleepDur=8.0; r2.sleepTime='23:30';
+    const r3=manaDay(ds(3)); r3.weight=60.6; r3.trainDone=true;
+    r3.meals.lunch=[{n:'套餐',k:3000}]; r3.sleepDur=6.5; r3.sleepTime='02:10';
+    const r4=manaDay(ds(4)); r4.meals.lunch=[{n:'大餐',k:3200}]; r4.sleepTime='00:59'; r4.sleepDur=25;
+    T.ex=calcMonthlyExtra(ym);
+    T.wSeries=weightMonthSeries(ym);
+    const el=document.createElement('div');
+    const og=document.getElementById;
+    document.getElementById=function(id){ return id==='main'?el:og(id); };
+    try{ renderMonthly(); T.monthly=el.innerHTML; }finally{ document.getElementById=og; }
+    // saveBody 睡眠字段往返与非法值清空
+    const nodes={};
+    document.getElementById=function(id){ if(!nodes[id]) nodes[id]={value:''}; return nodes[id]; };
+    try{
+      nodes.weightInput={value:'60.1'}; nodes.bodyFatInput={value:''};
+      nodes.bmiInput={value:''}; nodes.bmrInput={value:''};
+      nodes.sleepDurInput={value:'7.5'}; nodes.sleepTimeInput={value:'01:20'};
+      const osave=save, orenderMana=renderMana, otoast=toast;
+      save=function(){}; renderMana=function(){}; toast=function(){};
+      try{ saveBody(); }finally{ save=osave; renderMana=orenderMana; toast=otoast; }
+      const t=manaToday(); T.savedSleepDur=t.sleepDur; T.savedSleepTime=t.sleepTime; T.savedDone=t.done;
+      nodes.sleepDurInput={value:'25'}; nodes.sleepTimeInput={value:'99:99'};
+      save=function(){}; renderMana=function(){}; toast=function(){};
+      try{ saveBody(); }finally{ save=osave; renderMana=orenderMana; toast=otoast; }
+      T.clearedSleepDur=t.sleepDur; T.clearedSleepTime=t.sleepTime;
+    }finally{ document.getElementById=og; }
+    // R6：中文数字菜名不得被当份数
+    state.customFoods=[{n:'五花肉炒包菜',k:300,u:''}];
+    T.pork=matchFood('五花肉炒包菜');
+    T.pork2=matchFood('五花肉炒包菜 2 份');
+    T.salmon=matchFood('三文鱼');
+    T.eggs=matchFood('2个鸡蛋');
+  }catch(e){ T.err=e.name+': '+e.message; }
+  globalThis.__T35=T;
+})(); }catch(e){ globalThis.__T35ERR=e.name+': '+e.message; }
+`;
+  try{
+    vm.runInContext(appJs + tail + p0Script + v7Script + homeScript + p2Script + p1Script + credsScript + p3Script + foodScript + migrateScript + strengthScript + dinnerScript + v2Script + trainScript + interviewScript + sickScript + aiDatesScript + aiV2Script + exCheckinScript + t35Script, ctx, {filename:'index.html', timeout:15000});
     if(ctx.__E) bad('AI 视图 aiLearn() 运行时异常', ctx.__E);
     else if(typeof ctx.__R !== 'string' || !ctx.__R.length) bad('AI 视图 aiLearn() 未产出 HTML');
     else ok('AI 视图 aiLearn() 运行时无异常（默认态，'+ctx.__R.length+' 字符）');
@@ -2064,6 +2113,43 @@ if(htmlJs){
   else if(P3.picked===BAD_EXPECT && P3.tagState===BAD_EXPECT && P3.exVal===BAD_EXPECT && P3.foodVal===BAD_EXPECT)
     ok('P3 实跑点击：4 个函数行为与改前一致（标签写入 / 筛选 / 输入框回填）');
   else bad('P3 点击后行为不一致', JSON.stringify({pick:P3.picked,tag:P3.tagState,ex:P3.exVal,food:P3.foodVal}));
+
+  // ===== T35/T36/R6 行为级判定（v2026-12-30a）=====
+  if(ctx.__T35ERR) bad('T35 脚本执行异常', ctx.__T35ERR);
+  const T=ctx.__T35||{};
+  if(T.err) bad('T35 行为级异常', T.err);
+  else {
+    const e=T.ex||{};
+    if(e.exerciseN===2) ok('T35 运动次数 = 当月 trainDone 天数（2）');
+    else bad('T35 运动次数错误', e.exerciseN);
+    if(e.sleepAvg===7.2 && e.sleepN===3) ok('T35 平均睡眠时长 = 7.2 小时（3 天有效，非法 25 已跳过）');
+    else bad('T35 平均睡眠时长错误', JSON.stringify(e));
+    if(e.sleepLateN===2 && e.sleepRecN===4) ok('T35 超 1 点入睡 = 2 / 4 天（01:00–05:59，00:59 不计）');
+    else bad('T35 超 1 点入睡错误', JSON.stringify(e));
+    if(e.intakeAvg===2167 && e.intakeN===3 && e.over3000N===1) ok('T35 日均摄入 2167 kcal、超 3000 大卡 1 次（3000 整不计）');
+    else bad('T35 日均摄入/超 3000 错误', JSON.stringify(e));
+    if(e.freeN===1 && e.freeIntakeAvg===300 && e.freeIntakeN===1) ok('T35 放纵 1 次、放纵日摄入 300 kcal');
+    else bad('T35 放纵统计错误', JSON.stringify(e));
+    const m=T.monthly||'';
+    if(['月初体重','月末体重','本月变化','目标体重','运动次数','平均睡眠时长','超 1 点入睡','日均摄入量','超 3000 大卡','放纵次数','放纵日摄入','−0.4kg','还差 <b>1.1kg</b>'].every(k=>m.includes(k)))
+      ok('T35 每月统计渲染含体重月报与全部新增指标');
+    else bad('T35 每月统计渲染缺项', m.slice(0,200));
+    if(T.savedSleepDur===7.5 && T.savedSleepTime==='01:20' && T.savedDone===true)
+      ok('T36 saveBody 睡眠字段持久化且不影响 t.done');
+    else bad('T36 saveBody 睡眠写入异常', JSON.stringify(T));
+    if(T.clearedSleepDur===undefined && T.clearedSleepTime===undefined)
+      ok('T36 非法睡眠/入睡时间清空对应字段');
+    else bad('T36 非法睡眠未清空', JSON.stringify(T));
+    if(T.pork && T.pork.kcal===300 && T.pork.qty===1)
+      ok('R6 「五花肉炒包菜」= 300 kcal ×1（中文数字「五」不再当份数）');
+    else bad('R6 中文数字菜名仍被放大', JSON.stringify(T.pork));
+    if(T.pork2 && T.pork2.kcal===600 && T.pork2.qty===2) ok('R6 「五花肉炒包菜 2 份」= 600 kcal');
+    else bad('R6 显式份数回归失败', JSON.stringify(T.pork2));
+    if(T.salmon && T.salmon.qty===1 && T.salmon.kcal===200) ok('R6 「三文鱼」= 200 kcal ×1');
+    else bad('R6 三文鱼回归失败', JSON.stringify(T.salmon));
+    if(T.eggs && T.eggs.qty===2 && T.eggs.kcal===140) ok('R6 「2个鸡蛋」= 140 kcal ×2（既有口径不变）');
+    else bad('R6 量词份数回归失败', JSON.stringify(T.eggs));
+  }
 
   // ===== 饮食录入行为级判定：数字带重量/容积单位绝不乘份数（v2026-11-18a） =====
   if(ctx.__FERR) bad('饮食录入校验脚本异常', ctx.__FERR);
@@ -2635,11 +2721,11 @@ if(htmlJs){
     ['navigator.storage.persist()','申请持久化存储授权'],
     ['<p id="credStoreStatus"','设置页凭证状态行'],
     ['function renderCredStatus','状态文案渲染'],
-    ['const APP_VERSION = \'2026-12-29a\'','版本号已递增']
+    ['const APP_VERSION = \'2026-12-30a\'','版本号已递增']
   ]){
     if(rawHtml.includes(t)) ok('P4 '+d); else bad('P4 缺失：'+d);
   }
-  if(cacheMatch && cacheMatch[1]==='qi-workbench-v136') ok('P4 SW 缓存名已随部署递增：v136');
+  if(cacheMatch && cacheMatch[1]==='qi-workbench-v137') ok('P4 SW 缓存名已随部署递增：v137');
   else bad('P4 SW 缓存名未递增：'+(cacheMatch&&cacheMatch[1]));
   if(/const blob=await encryptText\(JSON\.stringify\(c\),k\)/.test(rawHtml))
     ok('P4 冗余副本走 AES-GCM 密文（ENC2），不含明文凭证');
@@ -2729,6 +2815,23 @@ if(htmlJs){
   else bad('P3 escapeAttr 被误删');
   if(/style="flex:none"/.test(rawHtml)) ok('Q8 取消：内联 style 一字未动，未新增一次性 CSS 类');
   else bad('Q8 范围被误改：内联 style 被清理');
+})();
+
+// ===== T35 静态锁（v2026-12-30a）=====
+(function t35StaticChecks(){
+  const rawHtml=fs.readFileSync(htmlPath,'utf8');
+  for(const [t,d] of [
+    ['id="sleepDurInput"','今日身体指标新增睡眠时长输入'],
+    ['id="sleepTimeInput"','今日身体指标新增入睡时间输入'],
+    ['function calcMonthlyExtra(ym)','每月扩展统计函数'],
+    ['function weightMonthSeries(ym)','体重月度序列函数'],
+    ['🏃 运动与作息','运动与作息统计卡'],
+    ['🍽️ 饮食摄入','饮食摄入统计卡'],
+    ['let qty=parseQty(rest);','matchFood 份数仅从 rest 解析'],
+    ["'睡眠时长(小时)', '入睡时间'",'mana-weight CSV 追加睡眠两列']
+  ]){
+    if(rawHtml.includes(t)) ok('T35 静态：'+d); else bad('T35 静态缺失：'+d);
+  }
 })();
 
 console.log('\n冒烟测试结果：' + pass + ' 通过 / ' + fail + ' 失败');

@@ -1289,7 +1289,7 @@ function monthReminderBanner(){
 }
 
 /* ===================== 打卡数据层（统一连续天数 / 周视图） ===================== */
-const APP_VERSION = '2026-12-29a';
+const APP_VERSION = '2026-12-30a';
 // 笔记问答「重做 v43」：内置数据直接可用——不再依赖云端注入/手动导入，首次打开自动载入
 let _notesSeeded=false;
 function seedNotes(){
@@ -2783,6 +2783,43 @@ function __wbRenderModuleInner(key){
 }
 
 /* ---- 每月统计 ---- */
+/* 每月扩展指标（v2026-12-30a）：运动次数 / 睡眠 / 摄入 / 放纵
+   口径：统计范围 ym 当月 1 日~月末（含今日）；无记录或脏值日期跳过，不按 0 算。
+   超 1 点入睡 = 入睡时间 01:00–05:59；超 3000 大卡 = 摄入 > 3000（不含 3000 整）。 */
+function calcMonthlyExtra(ym){
+  const [y,mo]=ym.split('-').map(Number);
+  const days=new Date(y,mo,0).getDate();
+  const recs=rec('mana');
+  const out={exerciseN:0, sleepVals:[], sleepLateN:0, sleepRecN:0, intakeVals:[], over3000N:0, freeN:0, freeIntakeVals:[]};
+  for(let d=1; d<=days; d++){
+    const ds=ym+'-'+String(d).padStart(2,'0');
+    const r=recs[ds]; if(!r) continue;
+    if(trainDoneOf(r)) out.exerciseN++;
+    const sv=(r.sleepDur!=null&&r.sleepDur!=='')?Number(r.sleepDur):NaN;
+    if(isFinite(sv)&&sv>0&&sv<=24) out.sleepVals.push(sv);
+    const st=(typeof r.sleepTime==='string')?r.sleepTime.trim():'';
+    if(/^([01]\d|2[0-3]):[0-5]\d$/.test(st)){
+      out.sleepRecN++;
+      if(st>='01:00'&&st<'06:00') out.sleepLateN++;
+    }
+    const k=kcalIntakeOf(ds);
+    if(k!=null&&isFinite(k)){
+      out.intakeVals.push(k);
+      if(k>3000) out.over3000N++;
+      if(r.freeMeal===true) out.freeIntakeVals.push(k);
+    }
+    if(r.freeMeal===true) out.freeN++;
+  }
+  const avg=arr=>arr.length? Math.round(arr.reduce((a,b)=>a+b,0)/arr.length) : null;
+  return {
+    exerciseN:out.exerciseN,
+    sleepAvg:out.sleepVals.length? +(out.sleepVals.reduce((a,b)=>a+b,0)/out.sleepVals.length).toFixed(1) : null,
+    sleepN:out.sleepVals.length, sleepLateN:out.sleepLateN, sleepRecN:out.sleepRecN,
+    intakeAvg:avg(out.intakeVals), intakeN:out.intakeVals.length,
+    over3000N:out.over3000N,
+    freeN:out.freeN, freeIntakeAvg:avg(out.freeIntakeVals), freeIntakeN:out.freeIntakeVals.length
+  };
+}
 function renderMonthly(){
   const msel = document.getElementById('msel');
   const ym = (msel && msel.value) ? msel.value : currentMonthKey();
@@ -2832,9 +2869,43 @@ function renderMonthly(){
       ${stat(hi.bf+'%','最高 · '+hi.d)}${stat(lo.bf+'%','最低 · '+lo.d)}
     </div>${progress}`;
   }
-  const weightHtml = (wMax==null)
-    ? '<div class="empty">本月暂无体重记录</div>'
-    : `<div class="stats stats2">${stat(wMax+' kg','最高体重')}${stat(wMaxD,'达成日期')}${stat(wMin+' kg','最低体重')}${stat(wMinD,'达成日期')}</div>`;
+  // 1.6) 体重：月初 / 月末 / Δ / 最高·最低及日期 / 目标体重；口径与体脂率一致（月末 − 月初，负值即下降）
+  const wSeries=weightMonthSeries(ym);
+  let weightHtml='';
+  if(!wSeries.length){
+    weightHtml='<div class="empty">本月暂无体重记录</div>';
+  }else{
+    const first=wSeries[0], last=wSeries[wSeries.length-1];
+    let hi=wSeries[0], lo=wSeries[0];
+    wSeries.forEach(p=>{ if(p.w>hi.w) hi=p; if(p.w<lo.w) lo=p; });
+    const delta=wSeries.length>=2 ? +(last.w-first.w).toFixed(1) : null;
+    const dTxt=delta==null?'—':((delta>0?'+':(delta<0?'−':''))+Math.abs(delta).toFixed(1)+'kg');
+    const dCol=delta==null?'var(--sub)':(delta<0?'var(--good)':(delta>0?'var(--warn)':'var(--sub)'));
+    const goalW=(state.settings.goal&&state.settings.goal.weight!=null&&isFinite(Number(state.settings.goal.weight)))?Number(state.settings.goal.weight):null;
+    const gap=goalW!=null?+(last.w-goalW).toFixed(1):null;
+    const progress=goalW==null?'':(gap>0
+      ? `<p class="hint">🎯 目标体重 <b>${goalW}kg</b>，还差 <b>${gap}kg</b> 要减 💪</p>`
+      : `<p class="hint">🎯 目标体重 <b>${goalW}kg</b>，已达成 🎉</p>`);
+    weightHtml=`<div class="stats stats2">
+      ${stat(first.w+'kg','月初体重')}${stat(last.w+'kg','月末体重')}
+      <div class="stat"><b style="color:${dCol}">${dTxt}</b><span>本月变化</span></div>
+      ${stat(goalW!=null?goalW+'kg':'—','目标体重')}
+      ${stat(hi.w+'kg','最高 · '+hi.d)}${stat(lo.w+'kg','最低 · '+lo.d)}
+    </div>${progress}`;
+  }
+  // 1.7) 运动 / 作息 / 饮食扩展统计
+  const ex=calcMonthlyExtra(ym);
+  const actHtml=`<div class="stats stats2">
+    ${stat(ex.exerciseN+' 次','运动次数')}
+    ${stat(ex.sleepAvg==null?'—':ex.sleepAvg+' 小时','平均睡眠时长')}
+    ${stat(ex.sleepRecN?(ex.sleepLateN+' / '+ex.sleepRecN+' 天'):'—','超 1 点入睡')}
+  </div><p class="hint">运动次数含居家锻炼打卡与补记；睡眠有效 ${ex.sleepN} 天、入睡记录 ${ex.sleepRecN} 天；超 1 点 = 01:00–05:59 入睡。</p>`;
+  const dietHtml=`<div class="stats stats2">
+    ${stat(ex.intakeAvg==null?'—':ex.intakeAvg+' kcal','日均摄入量')}
+    ${stat(ex.over3000N+' 次','超 3000 大卡')}
+    ${stat(ex.freeN+' 次','放纵次数')}
+    ${stat(ex.freeIntakeAvg==null?'—':ex.freeIntakeAvg+' kcal','放纵日摄入')}
+  </div><p class="hint">无热量记录的日期跳过（有效 ${ex.intakeN} 天，放纵日有效 ${ex.freeIntakeN} 天）；超 3000 大卡不含 3000 整。</p>`;
   const ieltsHtml = `<div class="stats stats2">${tags.map(t=>stat(tagDays[t],t+' 打卡天数')).join('')}</div>`;
   const bookKeys = Array.from(new Set([].concat(Object.keys(rpStart||{}), Object.keys(rpEnd||{}))));
   const bookRowsHtml = bookKeys.map(k=>{
@@ -2871,6 +2942,14 @@ function renderMonthly(){
     <div class="dcard">
       <div class="secttitle">🎯 体脂率</div>
       ${bfHtml}
+    </div>
+    <div class="dcard">
+      <div class="secttitle">🏃 运动与作息</div>
+      ${actHtml}
+    </div>
+    <div class="dcard">
+      <div class="secttitle">🍽️ 饮食摄入</div>
+      ${dietHtml}
     </div>
     <div class="dcard">
       <div class="secttitle">🇬🇧 雅思打卡（按听/说/读/写）</div>
@@ -4701,6 +4780,10 @@ function manaTrendSeries(ym){
 function bodyFatSeries(ym){
   return manaTrendSeries(ym).filter(p=>p.bf!=null&&p.bf>0).map(p=>({d:p.d, bf:p.bf}));
 }
+// 与 bodyFatSeries 对称：某月有效体重序列（月初=首条、月末=末条，按日期升序）
+function weightMonthSeries(ym){
+  return manaTrendSeries(ym).filter(p=>p.w!=null&&p.w>0).map(p=>({d:p.d, w:p.w}));
+}
 // 最近 n 天体重均值（offset=7 即「上一个 n 天」，用于对比）
 function weightMA(n, offset){
   const s=weightSeries(); if(!s.length) return null;
@@ -5458,8 +5541,10 @@ function renderMana(){
         <div class="field"><label>体脂率(%)</label><input id="bodyFatInput" type="number" step="0.1" placeholder="如 24.5" value="${t.bodyFat!=null?t.bodyFat:''}" oninput="liveBody()" /></div>
         <div class="field"><label>BMI</label><input id="bmiInput" type="number" step="0.1" placeholder="自动算" value="${t.bmi!=null?t.bmi:computeBMI()}" oninput="bodyFieldsManual=true" /></div>
         <div class="field"><label>基础代谢(kcal)</label><input id="bmrInput" type="number" step="1" placeholder="自动算" value="${t.bmr!=null?t.bmr:Math.round(bmr())}" oninput="bodyFieldsManual=true" /></div>
+        <div class="field"><label>睡眠时长(小时)</label><input id="sleepDurInput" type="number" step="0.1" min="0" max="24" placeholder="如 7.5" value="${t.sleepDur!=null?t.sleepDur:''}" /></div>
+        <div class="field"><label>入睡时间</label><input id="sleepTimeInput" type="time" value="${t.sleepTime||''}" /></div>
       </div>
-      <p class="hint" style="margin:8px 2px 10px">BMI / 基础代谢按体重 + 个人信息自动计算，可手动修改（如体脂秤数值不同）。体脂率需手动填写。${state.settings.bmrFormula==='katch'?'当前用 Katch–McArdle 公式：基础代谢基于去脂体重（体重×（1−体脂率）），请尽量填体脂率，未填时退回 Mifflin 估算。':''}</p>
+      <p class="hint" style="margin:8px 2px 10px">BMI / 基础代谢按体重 + 个人信息自动计算，可手动修改（如体脂秤数值不同）。体脂率需手动填写。睡眠时长与入睡时间用于每月作息统计，单独填写不影响打卡率。${state.settings.bmrFormula==='katch'?'当前用 Katch–McArdle 公式：基础代谢基于去脂体重（体重×（1−体脂率）），请尽量填体脂率，未填时退回 Mifflin 估算。':''}</p>
       <div class="inline">
         <button class="mini accent" onclick="saveBody()">💾 记录</button>
       </div>
@@ -5579,6 +5664,7 @@ function manaHistoryHtml(){
       ${bf?`<div class="mrow"><span>体脂率</span><span>${bf}</span></div>`:''}
       ${bmi?`<div class="mrow"><span>BMI</span><span>${bmi}</span></div>`:''}
       ${r.bmr!=null?`<div class="mrow"><span>基础代谢</span><span>${r.bmr} kcal</span></div>`:''}
+      ${(r.sleepDur!=null||r.sleepTime)?`<div class="mrow"><span>睡眠</span><span>${r.sleepDur!=null?(r.sleepDur+' 小时'):'—'}${r.sleepTime?(' · '+r.sleepTime+' 入睡'):''}</span></div>`:''}
       <div class="mrow"><span>运动消耗</span><span>${ex} kcal</span></div>
       ${(r.exercises||[]).filter(e=>strengthDetailStr(e)).length?`<div class="mrow"><span>力量明细</span><span>${(r.exercises||[]).filter(e=>strengthDetailStr(e)).map(e=>escapeHtml(e.n)+strengthDetailStr(e)).join('；')}</span></div>`:''}
       <div class="mrow"><span>饮食摄入</span><span>${intake} kcal</span></div>
@@ -5595,10 +5681,15 @@ function saveBody(){
   const bf=document.getElementById('bodyFatInput').value.trim();
   const bmi=document.getElementById('bmiInput').value.trim();
   const bmrV=document.getElementById('bmrInput').value.trim();
+  const sdEl=document.getElementById('sleepDurInput'), stEl=document.getElementById('sleepTimeInput');
+  const sd=sdEl?sdEl.value.trim():'', st=stEl?stEl.value.trim():'';
   t.weight  = w?  Number(w):null;
   t.bodyFat= bf? Number(bf):null;
   t.bmi    = bmi? Number(bmi): computeBMI();
   t.bmr    = (bmrV && bodyFieldsManual)? Number(bmrV) : Math.round(bmrCalc(effectiveWeight(), latestBodyFat()));
+  const sdN=Number(sd);
+  if(sd!==''&&isFinite(sdN)&&sdN>0&&sdN<=24) t.sleepDur=sdN; else delete t.sleepDur;
+  if(/^([01]\d|2[0-3]):[0-5]\d$/.test(st)) t.sleepTime=st; else delete t.sleepTime;
   if(t.weight!=null||t.bodyFat!=null) t.done=true;
   t.ts=Date.now();
   bodyFieldsManual=false;
@@ -5841,7 +5932,10 @@ function matchFood(text){
     }
     return {food,qty:1,kcal:food.k,label:food.n,shownAmt}; // 单位对不上：按默认 1 份记，不乘
   }
-  let qty=parseQty(text);
+  /* v2026-12-30a：份数只从「剔除食物名后的剩余描述」解析。
+     旧版传整串 text，parseQty 的中文数字匹配会把菜名里的「五/三/两/一/半」当份数
+     （如「五花肉炒包菜」k=300 被算成 ×5=1500）。rest 为空时返回 1。 */
+  let qty=parseQty(rest);
   // v2026-11-18c 防御D：按克/毫升计价的食物（u 含 g/ml）落到份数兜底时，
   // 中文量词/纯数字被抓成「12个」「2」会把 595 放大成 7140/1190。这类只认小数份量，整数一律按 1 份。
   if(/\d\s*(g|ml|克|毫升)/i.test(food.u||'') && Number.isInteger(qty) && qty>1) qty=1;
@@ -6671,12 +6765,12 @@ function exportModuleCSV(mod){
   const rows = [];
   const td = today();
   if(mod === 'mana-weight'){
-    rows.push(['日期', '体重(kg)', '体脂率(%)', 'BMI', 'BMR', '训练打卡', '备注']);
+    rows.push(['日期', '体重(kg)', '体脂率(%)', 'BMI', 'BMR', '训练打卡', '备注', '睡眠时长(小时)', '入睡时间']);
     const records = rec('mana');
     Object.keys(records).sort().forEach(d=>{
       const r = records[d];
       if(r.weight == null && r.bodyFat == null && !r.trainDone) return;
-      rows.push([d, r.weight||'', r.bodyFat||'', r.bmi||'', r.bmr||'', r.trainDone?'是':'否', (r.note||'').replace(/\n/g,' ')]);
+      rows.push([d, r.weight||'', r.bodyFat||'', r.bmi||'', r.bmr||'', r.trainDone?'是':'否', (r.note||'').replace(/\n/g,' '), r.sleepDur!=null?r.sleepDur:'', r.sleepTime||'']);
     });
     showCSVModal('weight-' + td + '.csv', rows.map(r => r.map(csvEscape).join(',')).join('\r\n'));
   } else if(mod === 'mana-diet'){
